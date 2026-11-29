@@ -232,6 +232,13 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     public bool MuteAudio { get; set; } = false;
 
     /// <summary>
+    /// Let the emulator window use Ctrl+Menu key combinations, eg Ctrl+Menu+N to press the NMI button.
+    /// </summary>
+    [JsonProperty("hotKeys")]
+    [Description("Let the emulator window use Ctrl+Menu key combinations: Ctrl+Menu+N presses the NMI button. Off by default, so every key goes to the X16.")]
+    public bool HotKeys { get; set; } = false;
+
+    /// <summary>
     /// Files to be loaded into ROM
     /// </summary>
     [JsonProperty("romSource")]
