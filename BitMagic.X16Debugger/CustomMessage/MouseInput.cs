@@ -26,8 +26,10 @@ internal static class MouseInputRequestHandler
         if (arguments.Left) buttons |= SmcBuffer.MouseButtons.Left;
         if (arguments.Right) buttons |= SmcBuffer.MouseButtons.Right;
         if (arguments.Middle) buttons |= SmcBuffer.MouseButtons.Middle;
+        if (arguments.Button4) buttons |= SmcBuffer.MouseButtons.Button4;
+        if (arguments.Button5) buttons |= SmcBuffer.MouseButtons.Button5;
 
-        emulator.SmcBuffer.PushMouse(arguments.DeltaX, arguments.DeltaY, buttons);
+        emulator.SmcBuffer.PushMouse(arguments.DeltaX, arguments.DeltaY, buttons, arguments.Wheel);
 
         return new MouseInputRequestResponse { Success = true };
     }
@@ -40,6 +42,11 @@ public class MouseInputRequestArguments : DebugRequestArguments
     public bool Left { get; set; }
     public bool Right { get; set; }
     public bool Middle { get; set; }
+    public bool Button4 { get; set; }
+    public bool Button5 { get; set; }
+
+    /// <summary>Wheel notches, positive scrolls down (towards the user), as PS/2 sends it.</summary>
+    public int Wheel { get; set; }
 }
 
 public class MouseInputRequestResponse : ResponseBody

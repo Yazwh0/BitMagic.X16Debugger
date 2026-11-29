@@ -197,6 +197,10 @@ public partial class X16Debug : DebugAdapterBase
         {
             HandleMouseInputRequestAsync(r);
         });
+        Protocol.RegisterRequestType<NmiButtonRequest, NmiButtonRequestArguments, NmiButtonRequestResponse>(delegate (IRequestResponder<NmiButtonRequestArguments, NmiButtonRequestResponse> r)
+        {
+            r.SetResponse(NmiButtonRequestHandler.HandleRequest(_emulator));
+        });
         Protocol.RegisterRequestType<StartAudioRecordingRequest, StartAudioRecordingRequestArguments, StartAudioRecordingRequestResponse>(delegate (IRequestResponder<StartAudioRecordingRequestArguments, StartAudioRecordingRequestResponse> r)
         {
             HandleStartAudioRecordingRequestAsync(r);
@@ -405,7 +409,7 @@ public partial class X16Debug : DebugAdapterBase
         // EmulatorOptions
         var emulatiorOptions = new EmulatorOptions() { HistorySize = _debugProject.HistorySize, WindowScale = _debugProject.WindowScale,
             WindowPosition = _debugProject.WindowPosition == null ? null : (_debugProject.WindowPosition.X, _debugProject.WindowPosition.Y),
-            MuteAudio = muteAudioOverride ?? _debugProject.MuteAudio };
+            MuteAudio = muteAudioOverride ?? _debugProject.MuteAudio, HotKeys = _debugProject.HotKeys };
         _emulator.Reset();
         _emulator.SetOptions(emulatiorOptions);
         _emulator.EnableWifi = _debugProject.Wifi;
@@ -2229,6 +2233,7 @@ public partial class X16Debug : DebugAdapterBase
             "searchMemory" => MemorySearchHandler.HandleRequest(requestArgs as MemorySearchArguments, _emulator),
             "keyboardInput" => KeyboardInputRequestHandler.HandleRequest(requestArgs as KeyboardInputRequestArguments, _emulator),
             "mouseInput" => MouseInputRequestHandler.HandleRequest(requestArgs as MouseInputRequestArguments, _emulator),
+            "nmiButton" => NmiButtonRequestHandler.HandleRequest(_emulator),
             "startAudioRecording" => AudioRecordingRequestHandler.HandleStartRequest(requestArgs as StartAudioRecordingRequestArguments, _serviceManager, _debugProject?.BasePath),
             "stopAudioRecording" => AudioRecordingRequestHandler.HandleStopRequest(_serviceManager),
             _ => base.HandleProtocolRequest(requestType, requestArgs)
