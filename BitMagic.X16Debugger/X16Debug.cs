@@ -1819,7 +1819,9 @@ public partial class X16Debug : DebugAdapterBase
             {
                 if (_emulator.SdCard!.FileSystem.FileExists(path))
                 {
-                    using var data = _emulator.SdCard.FileSystem.OpenFile(path, FileMode.Open);
+                    // read only: a writable stream would write the directory entry back through DiscUtils' cached
+                    // copy, undoing whatever the X16's own DOS has changed since
+                    using var data = _emulator.SdCard.FileSystem.OpenFile(path, FileMode.Open, FileAccess.Read);
 
                     if (data.Length < 2)
                     {
