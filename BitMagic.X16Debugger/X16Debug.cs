@@ -726,9 +726,10 @@ public partial class X16Debug : DebugAdapterBase
                 romfiles.Add(debugableFile.Path); // so it isn't also put on the SD card
 
                 int address;
-                if (i.Address is int)
+                if (i.Address is int or long)
                 {
-                    address = (int)i.Address;
+                    // Newtonsoft reads a number into an object property as a long
+                    address = Convert.ToInt32(i.Address);
                 }
                 else if (i.Address is string v)
                 {

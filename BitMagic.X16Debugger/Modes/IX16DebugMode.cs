@@ -135,14 +135,17 @@ public sealed class DebugModeSettings
     /// cache. The mode is in the assembly named after the package, unless <see cref="Assembly"/> says otherwise.
     /// </summary>
     [Newtonsoft.Json.JsonProperty("package")]
+    [System.ComponentModel.Description("A NuGet package holding the debug mode, eg BitMagic.X16Basic.Debugger. It's downloaded once into a cache.")]
     public string? Package { get; set; }
 
     /// <summary>The package's version: exact, a range or float (eg <c>0.2.*</c>), or left out for the latest release.</summary>
     [Newtonsoft.Json.JsonProperty("version")]
+    [System.ComponentModel.Description("The package's version: exact, a range or float (eg 0.2.*), or left out for the latest release.")]
     public string? Version { get; set; }
 
     /// <summary>Where to get the package from: a NuGet feed or a folder. nuget.org if left out.</summary>
     [Newtonsoft.Json.JsonProperty("source")]
+    [System.ComponentModel.Description("Where to get the package from: a NuGet feed or a folder. nuget.org if left out.")]
     public string? Source { get; set; }
 
     /// <summary>
@@ -150,13 +153,17 @@ public sealed class DebugModeSettings
     /// base path), eg while developing one. With a package, the assembly's name in it.
     /// </summary>
     [Newtonsoft.Json.JsonProperty("assembly")]
+    [EditorHint(EditorKind.File, Filter = ["dll"])]
+    [System.ComponentModel.Description("Without a package, the assembly holding the debug mode (relative paths are from the project's base path), eg while developing one. With a package, the assembly's name in it.")]
     public string Assembly { get; set; } = "";
 
     /// <summary>The type to use, if the assembly has more than one <see cref="IX16DebugMode"/>.</summary>
     [Newtonsoft.Json.JsonProperty("type")]
+    [System.ComponentModel.Description("The type to use, if the assembly has more than one debug mode.")]
     public string? Type { get; set; }
 
     /// <summary>Passed to <see cref="IX16DebugMode.Launch"/>.</summary>
     [Newtonsoft.Json.JsonProperty("settings")]
+    [System.ComponentModel.Description("Passed to the debug mode when it starts.")]
     public JObject? Settings { get; set; }
 }

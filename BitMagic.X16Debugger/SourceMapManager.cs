@@ -277,6 +277,15 @@ internal class SourceMapManager
         }
     }
 
+    /// <summary>A hex address from the project file: 0xfebd, $febd or febd.</summary>
+    private static int ParseHex(string value)
+    {
+        var hex = value.Trim();
+        if (hex.StartsWith('$'))
+            hex = hex[1..];
+        return Convert.ToInt32(hex, 16); // also takes a 0x prefix
+    }
+
     public void LoadJumpTable(RangeDefinition[] defintion, int baseAddress, int bank, Span<Byte> data)
     {
         // Jump tables are lists of `jmp xxxx`
@@ -288,8 +297,8 @@ internal class SourceMapManager
         {
             if (string.IsNullOrWhiteSpace(i.Start) || string.IsNullOrWhiteSpace(i.End)) continue;
 
-            var startAddress = Convert.ToInt32(i.Start, 16) - baseAddress;
-            var endAddress = Convert.ToInt32(i.End, 16) - baseAddress;
+            var startAddress = ParseHex(i.Start) - baseAddress;
+            var endAddress = ParseHex(i.End) - baseAddress;
 
             while (startAddress <= endAddress)
             {

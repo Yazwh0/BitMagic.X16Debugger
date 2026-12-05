@@ -11,13 +11,16 @@ public class X16DebugProject
     /// <summary>
     /// Start the application in stepping mode.
     /// </summary>
+    [Category("Startup")]
     [JsonProperty("startStepping")]
-    [Description("Start the application in stepping mode. Default false.")]
+    [Description("Start the application in stepping mode.")]
     public bool StartStepping { get; set; } = false;
 
     /// <summary>
     /// Main source file.
     /// </summary>
+    [Category("Program")]
+    [EditorHint(EditorKind.File, Filter = ["bmasm"])]
     [JsonProperty("source")]
     [Description("Main source file.")]
     public string Source { get; set; } = "";
@@ -26,6 +29,7 @@ public class X16DebugProject
     /// Directly run the compiled code, or if false compile the source and add it as a file to the SDCard.
     /// </summary>
     [Description("Directly run the compiled code, or if false compile the source and add it as a file to the SDCard.")]
+    [Category("Program")]
     [JsonProperty("directRun")]
     public bool DirectRun { get; set; } = false;
 
@@ -33,6 +37,7 @@ public class X16DebugProject
     /// <summary>
     /// Run the main application by creating a AUTOBOOT.X16 file. This will not overwrite if the file already exists.
     /// </summary>
+    [Category("Program")]
     [JsonProperty("autobootRun")]
     [Description("Run the main application by creating a AUTOBOOT.X16 file. This will not overwrite if the file already exists.")]
     public bool AutobootRun { get; set; } = true;
@@ -40,6 +45,7 @@ public class X16DebugProject
     /// <summary>
     /// Run the named file by creating a AUTOBOOT.X16 file. This will not overwrite if the file already exists. Will override AutobootRun.
     /// </summary>
+    [Category("Program")]
     [JsonProperty("autobootFile")]
     [Description("Run the named file by creating a AUTOBOOT.X16 file. This will not overwrite if the file already exists. Will override AutobootRun.")]
     public string AutobootFile { get; set; } = "";
@@ -47,6 +53,8 @@ public class X16DebugProject
     /// <summary>
     /// Location to save the .prg and other files from the source file on the host. (Not on the sdcard.)
     /// </summary>
+    [Category("Program")]
+    [EditorHint(EditorKind.Folder)]
     [JsonProperty("outputFolder")]
     [Description("Location to save the .prg and other files from the source file on the host. (Not on the sdcard.)")]
     public string OutputFolder { get; set; } = "";
@@ -54,6 +62,8 @@ public class X16DebugProject
     /// <summary>
     /// Start address. If omitted or -1, will start the ROM normally from the vector at $fffc.
     /// </summary>
+    [Category("Startup")]
+    [EditorHint(EditorKind.Address)]
     [JsonProperty("startAddress")]
     [Description("Start address. If omitted or -1, will start the ROM normally from the vector at $fffc.")]
     public int StartAddress { get; set; } = -1;
@@ -61,6 +71,8 @@ public class X16DebugProject
     /// <summary>
     /// ROM file to use.
     /// </summary>
+    [Category("ROM and Symbols")]
+    [EditorHint(EditorKind.File, Filter = ["bin"])]
     [JsonProperty("romFile")]
     [Description("ROM file to use.")]
     public string RomFile { get; set; } = "";
@@ -70,6 +82,8 @@ public class X16DebugProject
     /// The rom.bin file from this directory will be used if not set by RomFile.
     /// Symbols for the ROM banks will also be loaded from here, using the names from RomBankNames + .sym extension.
     /// </summary>
+    [Category("ROM and Symbols")]
+    [EditorHint(EditorKind.Folder)]
     [JsonProperty("emulatorDirectory")]
     [Description(@"Folder for the official X16 Emulator.
 The rom.bin file from this directory will be used if not set by RomFile.
@@ -79,6 +93,7 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// List of files that can be imported for symbols.
     /// </summary>
+    [Category("ROM and Symbols")]
     [JsonProperty("symbols")]
     [Description("List of files that can be imported for symbols.")]
     public SymbolsFile[] Symbols { get; set; } = Array.Empty<SymbolsFile>();
@@ -86,6 +101,7 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Display names for the Rom banks.
     /// </summary>
+    [Category("ROM and Symbols")]
     [JsonProperty("romBankNames")]
     [Description("Display names for the Rom banks.")]
     public string[] RomBankNames { get; set; } = new string[] { "Kernal", "Keymap", "Dos", "Fat32", "Basic", "Monitor", "Charset", "Diag", "Graph", "Demo", "Audio", "Util", "Bannex", "X16Edit1", "X16Edit2", "Basload" };
@@ -93,6 +109,8 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Symbol file for Rom banks, if set it overrides the default.
     /// </summary>
+    [Category("ROM and Symbols")]
+    [EditorHint(EditorKind.File, Filter = ["sym"])]
     [JsonProperty("romBankSymbols")]
     [Description("Symbol file for Rom banks, if set it overrides the default.")]
     public string[] RomBankSymbols { get; set; } = new string[] { };
@@ -100,6 +118,7 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Display names for the Ram banks.
     /// </summary>
+    [Category("ROM and Symbols")]
     [JsonProperty("ramBankNames")]
     [Description("Display names for the Ram banks.")]
     public string[] RamBankNames { get; set; } = Array.Empty<string>();
@@ -107,6 +126,8 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Machine to load globals from if there is no bmasm source.
     /// </summary>
+    [Category("Program")]
+    [SchemaEnum(typeof(BitMagic.Machines.Machine))]
     [JsonProperty("machine")]
     [Description("Machine to load globals from if there is no bmasm source.")]
     public string Machine { get; set; } = "CommanderX16";
@@ -114,6 +135,7 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Prefill the keyboard buffer with this data. 16bytes max, rest are discarded.
     /// </summary>
+    [Category("Startup")]
     [JsonProperty("keyboardBuffer")]
     [Description("Prefill the keyboard buffer with this data. 16bytes max, rest are discarded.")]
     public byte[] KeyboardBuffer { get; set; } = new byte[] { };
@@ -121,6 +143,7 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Prefill the mouse buffer with this data. 8bytes max, rest are discarded.
     /// </summary>
+    [Category("Startup")]
     [JsonProperty("mouseBuffer")]
     [Description("Prefill the mouse buffer with this data. 8bytes max, rest are discarded.")]
     public byte[] MouseBuffer { get; set; } = new byte[] { };
@@ -128,6 +151,7 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// RTC NvRam Data.
     /// </summary>
+    [Category("Startup")]
     [JsonProperty("nvRam")]
     [Description("RTC NvRam Data.")]
     public RtcNvram NvRam { get; set; } = new RtcNvram();
@@ -135,6 +159,8 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// SD Card image to start with.
     /// </summary>
+    [Category("SD Card")]
+    [EditorHint(EditorKind.File, Filter = ["bin", "img", "vhd", "gz", "zip"])]
     [JsonProperty("sdCard")]
     [Description("SD Card image to start with.")]
     public string SdCard { get; set; } = "";
@@ -142,6 +168,8 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// SD Card image to write.
     /// </summary>
+    [Category("SD Card")]
+    [EditorHint(EditorKind.File, Filter = ["bin", "img", "vhd", "gz", "zip"])]
     [JsonProperty("sdCardOutput")]
     [Description("SD Card image to write. Can have .gz or .zip extensions if compressed.")]
     public string SdCardOutput { get; set; } = "";
@@ -149,13 +177,16 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// SD Card image to write once the emulation finishes.
     /// </summary>
-    [JsonProperty("SdCardFinalOutput")]
+    [Category("SD Card")]
+    [EditorHint(EditorKind.File, Filter = ["bin", "img", "vhd", "gz", "zip"])]
+    [JsonProperty("sdCardFinalOutput")]
     [Description("SD Card image to write once the emulation finishes. Can have .gz or .zip extensions if compressed.")]
     public string SdCardFinalOutput { get; set; } = "";
 
     /// <summary>
     /// Files to add to the root directory of the SDCard. Wildcards accepted.
     /// </summary>
+    [Category("SD Card")]
     [JsonProperty("sdCardFiles")]
     [Description("Files to add to the root directory of the SDCard. Wildcards accepted.")]
     public SdCardFile[] SdCardFiles { get; set; } = Array.Empty<SdCardFile>();
@@ -163,6 +194,8 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Cartridge file to load.
     /// </summary>
+    [Category("Hardware")]
+    [EditorHint(EditorKind.File, Filter = ["crt", "bin"])]
     [JsonProperty("cartridge")]
     [Description("Cartridge file to load.")]
     public string Cartridge { get; set; } = "";
@@ -170,6 +203,7 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Compilation Options.
     /// </summary>
+    [Category("Compile")]
     [JsonProperty("compileOptions")]
     [Description("Compilation Options.")]
     public CompileOptions? CompileOptions { get; set; } = null;
@@ -177,6 +211,7 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Value to fill CPU RAM and VRAM with at startup.
     /// </summary>
+    [Category("Startup")]
     [JsonProperty("memoryFillValue")]
     [Description("Value to fill CPU RAM and VRAM with at startup.")]
     public byte MemoryFillValue { get; set; } = 0;
@@ -184,6 +219,8 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Base Path, should try to use this for all other paths.
     /// </summary>
+    [Category("Program")]
+    [EditorHint(EditorKind.Folder)]
     [JsonProperty("basePath")]
     [Description("Base Path, should try to use this for all other paths.")]
     public string BasePath { get; set; } = "";
@@ -191,6 +228,7 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Files to be debugged.
     /// </summary>
+    [Category("Program")]
     [JsonProperty("files")]
     [Description("Files to be debugged.")]
     [JsonConverter(typeof(DebugProjectFileConverter))]
@@ -199,6 +237,7 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Breakpoints to be set at system startup.
     /// </summary>
+    [Category("Startup")]
     [JsonProperty("breakpoints")]
     [Description("Breakpoints to be set at system startup.")]
     public int[] Breakpoints { get; set; } = [];
@@ -206,6 +245,7 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Size of the history buffer for the history view. Must be a power of 2.
     /// </summary>
+    [Category("Debugging")]
     [JsonProperty("historySize")]
     [Description("Size of the history buffer for the history view. Must be a power of 2.")]
     public int HistorySize { get; set; } = 0x800000;
@@ -213,6 +253,7 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Multiplier to scale the display window.
     /// </summary>
+    [Category("Display and Audio")]
     [JsonProperty("windowScale")]
     [Description("Multiplier to scale the display window.")]
     public float WindowScale { get; set; } = 0x01;
@@ -220,6 +261,7 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Screen position of the display window. If not set, the last position is used.
     /// </summary>
+    [Category("Display and Audio")]
     [JsonProperty("windowPosition")]
     [Description("Screen position of the display window. If not set, the last position is used.")]
     public WindowPosition? WindowPosition { get; set; } = null;
@@ -227,6 +269,7 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Don't play audio. Emulation is unaffected.
     /// </summary>
+    [Category("Display and Audio")]
     [JsonProperty("muteAudio")]
     [Description("Don't play audio. Emulation is unaffected.")]
     public bool MuteAudio { get; set; } = false;
@@ -234,6 +277,7 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Let the emulator window use Ctrl+Menu key combinations, eg Ctrl+Menu+N to press the NMI button.
     /// </summary>
+    [Category("Display and Audio")]
     [JsonProperty("hotKeys")]
     [Description("Let the emulator window use Ctrl+Menu key combinations: Ctrl+Menu+N presses the NMI button. Off by default, so every key goes to the X16.")]
     public bool HotKeys { get; set; } = false;
@@ -241,6 +285,7 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Files to be loaded into ROM
     /// </summary>
+    [Category("ROM and Symbols")]
     [JsonProperty("romSource")]
     [Description("Files to be loaded into ROM.")]
     public RomSource[] RomSource { get; set; } = [];
@@ -248,25 +293,30 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// <summary>
     /// Enable the wifi card at $9fe0
     /// </summary>
+    [Category("Hardware")]
     [JsonProperty("wifi")]
     [Description("Enable the wifi card at $9fe0")]
     public bool Wifi { get; set; } = false;
 
     /// <summary>
-    /// Make VERA FX behave like the official emulator where it differs from the hardware (the VERA Verilog).
-    /// </summary>
-    /// <summary>
     /// What the RTC starts at: "host" (the host's local date and time), "stopped" (stopped at 2000-01-01, as the chip
     /// is at power on) or a date and time, eg "2026-01-01T12:00:00". Changing it from the X16 never changes the host.
     /// </summary>
+    [Category("Startup")]
+    [SchemaExamples("host", "stopped")]
     [JsonProperty("rtc")]
     [Description("What the RTC starts at: \"host\" (the host's local date and time, the default), \"stopped\" (stopped at 2000-01-01, as the chip is at power on) or a date and time, eg \"2026-01-01T12:00:00\". Setting the time from the X16 never changes the host's.")]
     public string Rtc { get; set; } = "host";
 
+    /// <summary>
+    /// Make VERA FX behave like the official emulator where it differs from the hardware (the VERA Verilog).
+    /// </summary>
+    [Category("Hardware")]
     [JsonProperty("fxFixed")]
     [Description("Make VERA FX behave like the official emulator where it differs from the hardware: steep 4bpp lines with the line helper draw properly, accumulating with the multiplier off adds the product, and polygon DATA0 reads with one-byte cycling always move the cache on a byte. Leave this off to see what a real X16 does.")]
     public bool FxFixed { get; set; } = false;
 
+    [Category("Debugging")]
     [JsonProperty("debugMode")]
     [Description("Debug something other than the 6502 code, eg BASIC: the assembly holding the debug mode, and its settings.")]
     public Modes.DebugModeSettings? DebugMode { get; set; }
@@ -292,9 +342,17 @@ public class X16DebugProjectDeserialisationException(string filename) : Exceptio
 
 public class SdCardFile
 {
+    [JsonProperty("source")]
+    [Description("File on the host to copy to the SD card. Wildcards accepted.")]
+    [EditorHint(EditorKind.File)]
     public string Source { get; set; } = "";
+
+    [JsonProperty("dest")]
+    [Description("Folder on the SD card to copy to. The root if left out.")]
     public string Dest { get; set; } = "";
 
+    [JsonProperty("allowOverwrite")]
+    [Description("Replace the file if it's already on the SD card.")]
     public bool AllowOverwrite { get; set; } = true;
 }
 
@@ -364,18 +422,22 @@ public class Cc65InputFile : IDebugProjectFile
     public Cc65InputFileOutput[] Outputs { get; set; } = [];
 
     [JsonProperty("debugFile")]
+    [EditorHint(EditorKind.File, Filter = ["dbg"])]
     [Description("Debug info file written by ld65 using '--dbgfile' (cl65: '-Wl --dbgfile,<file>'). Sources must be assembled with '-g' to include line information.")]
     public string DebugFile { get; set; } = "";
 
     [JsonProperty("objectFiles")]
+    [EditorHint(EditorKind.File, Filter = ["o"])]
     [Description("Optional. Object files (.o) to check against the output files, to catch out of date builds. Wildcards are supported.")]
     public string[] ObjectFiles { get; set; } = [];
 
     [JsonProperty("sourcePath")]
+    [EditorHint(EditorKind.Folder)]
     [Description("Additional folder to search for source files, relative to the base path.")]
     public string SourcePath { get; set; } = "";
 
     [JsonProperty("includes")]
+    [EditorHint(EditorKind.File)]
     [Description("Additional source files (eg .mac, .inc) to use when a source file in the debug file cannot be found. Matched by filename.")]
     public string[] Includes { get; set; } = [];
 
@@ -384,35 +446,43 @@ public class Cc65InputFile : IDebugProjectFile
     public Cc65InputFileMap[] Filemap { get; set; } = [];
 
     [JsonProperty("basepath")]
+    [EditorHint(EditorKind.Folder)]
     [Description("Folder that ld65 and ca65 were run from, relative to the project.")]
     public string BasePath { get; set; } = "";
 
     [JsonProperty("config")]
     [Description("No longer used, the debug file is used instead.")]
+    [SchemaDeprecated("No longer used, the debug file is used instead.")]
     public string Config { get; set; } = "";
 
     [JsonProperty("defaultOutputFile")]
     [Description("No longer used, the debug file is used instead.")]
+    [SchemaDeprecated("No longer used, the debug file is used instead.")]
     public string DefaultOuputFile { get; set; } = "";
 }
 
 public class Cc65InputFileOutput
 {
     [JsonProperty("filename")]
+    [Description("Output file written by ld65, relative to the base path. Wildcards accepted.")]
+    [EditorHint(EditorKind.File)]
     public string Filename { get; set; } = "";
 
     [JsonProperty("startAddress")]
+    [EditorHint(EditorKind.Address)]
     [Description("Optional. Load address of the file, if not set it is taken from the debug file.")]
     public int StartAddress { get; set; }
 
     [JsonProperty("default")]
+    [Description("The main output file.")]
     public bool Default { get; set; } = false;
 
     [JsonProperty("hasHeader")]
-    [Description("If the file as a two byte header.")]
+    [Description("If the file has a two byte header.")]
     public bool HasHeader { get; set; } = true;
 
     [JsonProperty("referenceFile")]
+    [EditorHint(EditorKind.File)]
     [Description("The source file that will be used to compare the generated data against.")]
     public string ReferenceFile { get; set; } = "";
 }
@@ -420,9 +490,11 @@ public class Cc65InputFileOutput
 public class Cc65InputFileMap
 {
     [JsonProperty("path")]
+    [Description("Start of the path in the debug file to replace.")]
     public string Path { get; set; } = "";
 
     [JsonProperty("replace")]
+    [Description("What to replace it with.")]
     public string Replace { get; set; } = "";
 }
 
@@ -432,6 +504,8 @@ public class BitmagicInputFile : IDebugProjectFile
     public string Type { get; set; } = "";
 
     [JsonProperty("filename")]
+    [Description("The bmasm source file.")]
+    [EditorHint(EditorKind.File, Filter = ["bmasm"])]
     public string Filename { get; set; } = "";
 
     [JsonProperty("outputFilename")]
@@ -447,6 +521,7 @@ public class RtcNvram
     /// Not used if Data has values.
     /// </summary>
     [JsonProperty("file")]
+    [EditorHint(EditorKind.File)]
     [Description(@"Filename to load into 0x00 -> 0x60 in the RTCs NVRAM.
  Not used if Data has values.")]
     public string File { get; set; } = "";
@@ -462,6 +537,7 @@ public class RtcNvram
     /// Filename to store the RTCs NVRAM in. This will overwrite.
     /// </summary>
     [JsonProperty("writeFile")]
+    [EditorHint(EditorKind.File)]
     [Description("Filename to store the RTCs NVRAM in. This will overwrite.")]
     public string WriteFile { get; set; } = "";
 }
@@ -473,6 +549,7 @@ public class WindowPosition
     /// Left edge of the window's client area, in screen pixels.
     /// </summary>
     [JsonProperty("x")]
+    [SchemaNoDefault]
     [Description("Left edge of the window's client area, in screen pixels.")]
     public int X { get; set; }
 
@@ -480,6 +557,7 @@ public class WindowPosition
     /// Top edge of the window's client area, in screen pixels.
     /// </summary>
     [JsonProperty("y")]
+    [SchemaNoDefault]
     [Description("Top edge of the window's client area, in screen pixels.")]
     public int Y { get; set; }
 }
@@ -492,6 +570,7 @@ public class SymbolsFile
     /// </summary>
     [JsonProperty("symbols", Required = Required.Always)]
     [Description("File name.")]
+    [EditorHint(EditorKind.File, Filter = ["sym"])]
     public string Symbols { get; set; } = "";
 
     /// <summary>
@@ -530,14 +609,16 @@ public class RangeDefinition
     /// Start address of the jump table.
     /// </summary>
     [JsonProperty("start")]
-    [Description("Start address of the jump table.")]
+    [Description("Start address of the jump table, in hex, eg 0xfebd.")]
+    [EditorHint(EditorKind.Address)]
     public string Start { get; set; } = "";
 
     /// <summary>
     /// End address of the jump table.
     /// </summary>
     [JsonProperty("end")]
-    [Description("End address of the jump table.")]
+    [Description("End address of the jump table, in hex, eg 0xff80.")]
+    [EditorHint(EditorKind.Address)]
     public string End { get; set; } = "";
 
     /// <summary>
@@ -545,13 +626,24 @@ public class RangeDefinition
     /// </summary>
     [JsonProperty("type")]
     [Description("Type of definition, supported : 'jumptable'")]
+    [SchemaExamples("jumptable")]
     public string Type { get; set; } = "jumptable";
 }
 
 [JsonObject("romSource")]
 public class RomSource
 {
+    [JsonProperty("filename")]
+    [Description("File to load into ROM.")]
+    [EditorHint(EditorKind.File)]
     public string Filename { get; set; } = "";
+
+    [JsonProperty("bank")]
+    [Description("ROM bank to load the file into.")]
     public int Bank { get; set; }
+
+    [JsonProperty("address")]
+    [Description("Address in the bank to load the file at: a number, or an expression such as \"0xc000\".")]
+    [EditorHint(EditorKind.Address)]
     public object Address { get; set; } = "0";
 }
