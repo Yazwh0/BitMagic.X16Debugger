@@ -679,14 +679,8 @@ public partial class X16Debug : DebugAdapterBase
             _emulator.LoadSdCard(sdCard);
         }
 
-        // default compiler options
-        if (_debugProject.CompileOptions == null)
-        {
-            _debugProject.CompileOptions = new Compiler.CompileOptions()
-            {
-                BinFolder = "bin",
-            };
-        }
+        // no compileOptions is the same as an empty one
+        _debugProject.CompileOptions ??= new Compiler.CompileOptions();
 
         var debugReturn = DebugBuilder.BuildDebugProject(_debugProject, workspaceFolder, Protocol, _emulator, _serviceManager, Logger, out var autobootFile);
 

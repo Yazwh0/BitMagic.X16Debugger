@@ -9,7 +9,8 @@ internal static class CompileOptionsExtension
     {
         // Path.Combine (not Path.Join): an absolute options.BinFolder must replace basePath
         // rather than be appended to it - Join always concatenates regardless of rootedness.
-        BinFolder = Path.GetFullPath(Path.Combine(basePath, options?.BinFolder ?? "bin")),
+        // An empty binFolder is the same as leaving it out, bin, rather than the base path itself.
+        BinFolder = Path.GetFullPath(Path.Combine(basePath, string.IsNullOrWhiteSpace(options?.BinFolder) ? "bin" : options.BinFolder)),
         Rebuild = options?.Rebuild ?? false,
         SaveGeneratedTemplate = options?.SaveGeneratedTemplate ?? false,
         SavePreGeneratedTemplate = options?.SavePreGeneratedTemplate ?? false,
