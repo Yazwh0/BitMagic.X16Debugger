@@ -40,6 +40,32 @@ internal class RenameSnapshotRequest : DebugRequestWithResponse<RenameSnapshotRe
     }
 }
 
+// Saves a snapshot to a file, or loads one into the list (it still needs restoring). See SavedStateFile for the format.
+internal class SaveSnapshotRequest : DebugRequestWithResponse<SaveSnapshotRequestArguments, SnapshotRequestResponse>
+{
+    public SaveSnapshotRequest() : base("saveSnapshot")
+    {
+    }
+}
+
+internal class LoadSnapshotRequest : DebugRequestWithResponse<LoadSnapshotRequestArguments, SnapshotRequestResponse>
+{
+    public LoadSnapshotRequest() : base("loadSnapshot")
+    {
+    }
+}
+
+public class SaveSnapshotRequestArguments : DebugRequestArguments
+{
+    public int Id { get; set; }
+    public string Path { get; set; } = "";
+}
+
+public class LoadSnapshotRequestArguments : DebugRequestArguments
+{
+    public string Path { get; set; } = "";
+}
+
 public class TakeSnapshotRequestArguments : DebugRequestArguments
 {
 }
@@ -70,6 +96,9 @@ public class SnapshotRequestResponse : ResponseBody
 
     // restore only: it failed because the emulator is running, pause and try again
     public bool Running { get; set; }
+
+    // load only: it loaded, but something about it may not be right, such as being taken with another ROM
+    public string? Warning { get; set; }
 }
 
 public class GetSnapshotsRequestResponse : ResponseBody

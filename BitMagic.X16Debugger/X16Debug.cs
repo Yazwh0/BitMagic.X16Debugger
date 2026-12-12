@@ -234,6 +234,14 @@ public partial class X16Debug : DebugAdapterBase
         {
             r.SetResponse(new SnapshotRequestResponse { Success = _serviceManager.SnapshotManager.Delete(r.Arguments.Id) });
         });
+        Protocol.RegisterRequestType<SaveSnapshotRequest, SaveSnapshotRequestArguments, SnapshotRequestResponse>(delegate (IRequestResponder<SaveSnapshotRequestArguments, SnapshotRequestResponse> r)
+        {
+            r.SetResponse(HandleSaveSnapshotRequest(r.Arguments));
+        });
+        Protocol.RegisterRequestType<LoadSnapshotRequest, LoadSnapshotRequestArguments, SnapshotRequestResponse>(delegate (IRequestResponder<LoadSnapshotRequestArguments, SnapshotRequestResponse> r)
+        {
+            r.SetResponse(HandleLoadSnapshotRequest(r.Arguments));
+        });
         Protocol.RegisterRequestType<RenameSnapshotRequest, RenameSnapshotRequestArguments, SnapshotRequestResponse>(delegate (IRequestResponder<RenameSnapshotRequestArguments, SnapshotRequestResponse> r)
         {
             r.SetResponse(new SnapshotRequestResponse { Success = _serviceManager.SnapshotManager.Rename(r.Arguments.Id, r.Arguments.Name) });
@@ -2297,6 +2305,53 @@ public partial class X16Debug : DebugAdapterBase
                 responder.SetResponse(new SnapshotRequestResponse { Success = false, Error = e.Message });
             }
         });
+    }
+
+    private SnapshotRequestResponse HandleSaveSnapshotRequest(SaveSnapshotRequestArguments arguments)
+    {
+        if (string.IsNullOrWhiteSpace(arguments.Path))
+            return new SnapshotRequestResponse { Success = false, Error = "No file to save to." };
+
+        try
+        {
+            var error = _serviceManager.SnapshotManager.Save(arguments.Id, arguments.Path);
+
+            if (error != null)
+                return new SnapshotRequestResponse { Success = false, Error = error };
+
+            Logger.LogLine($"Saved snapshot #{arguments.Id} to {arguments.Path}");
+            return new SnapshotRequestResponse { Success = true, Snapshot = _serviceManager.SnapshotManager.Get(arguments.Id)?.ToInfo() };
+        }
+        catch (Exception e)
+        {
+            Logger.LogError($"Saving the snapshot failed: {e.Message}");
+            return new SnapshotRequestResponse { Success = false, Error = e.Message };
+        }
+    }
+
+    private SnapshotRequestResponse HandleLoadSnapshotRequest(LoadSnapshotRequestArguments arguments)
+    {
+        if (string.IsNullOrWhiteSpace(arguments.Path))
+            return new SnapshotRequestResponse { Success = false, Error = "No file to load." };
+
+        if (!ServiceManagerFactory.IsSessionActive)
+            return new SnapshotRequestResponse { Success = false, Error = "No program is running in BitMagic's emulator." };
+
+        try
+        {
+            var entry = _serviceManager.SnapshotManager.Load(arguments.Path, out var warning);
+
+            Logger.LogLine($"Loaded snapshot #{entry.Id} {entry.Name} from {arguments.Path}");
+            if (warning != null)
+                Logger.LogLine(warning);
+
+            return new SnapshotRequestResponse { Success = true, Snapshot = entry.ToInfo(), Warning = warning };
+        }
+        catch (Exception e)
+        {
+            Logger.LogError($"Loading the snapshot failed: {e.Message}");
+            return new SnapshotRequestResponse { Success = false, Error = e.Message };
+        }
     }
 
     private SnapshotRequestResponse HandleRestoreSnapshotRequest(SnapshotIdRequestArguments arguments)
