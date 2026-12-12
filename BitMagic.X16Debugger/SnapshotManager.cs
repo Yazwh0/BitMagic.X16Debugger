@@ -82,9 +82,10 @@ internal class SnapshotManager
     }
 
     /// <summary>
-    /// Saves a snapshot to a file. Returns an error, or null if it worked.
+    /// Saves a snapshot to a file, with the instruction history only if includeHistory is set. Returns an error, or
+    /// null if it worked.
     /// </summary>
-    public string? Save(int id, string path)
+    public string? Save(int id, string path, bool includeHistory)
     {
         var entry = Get(id);
 
@@ -114,7 +115,7 @@ internal class SnapshotManager
             Directory.CreateDirectory(folder);
 
         using var stream = File.Create(fullPath);
-        SavedStateFile.Write(stream, entry.State, info, extras);
+        SavedStateFile.Write(stream, entry.State, info, extras, includeHistory);
 
         return null;
     }

@@ -59,6 +59,7 @@ public class SaveSnapshotRequestArguments : DebugRequestArguments
 {
     public int Id { get; set; }
     public string Path { get; set; } = "";
+    public bool IncludeHistory { get; set; } // the instruction history, 256MB by default before it's compressed
 }
 
 public class LoadSnapshotRequestArguments : DebugRequestArguments

@@ -2314,7 +2314,7 @@ public partial class X16Debug : DebugAdapterBase
 
         try
         {
-            var error = _serviceManager.SnapshotManager.Save(arguments.Id, arguments.Path);
+            var error = _serviceManager.SnapshotManager.Save(arguments.Id, arguments.Path, arguments.IncludeHistory);
 
             if (error != null)
                 return new SnapshotRequestResponse { Success = false, Error = error };
