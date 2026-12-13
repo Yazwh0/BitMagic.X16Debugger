@@ -201,6 +201,10 @@ public partial class X16Debug : DebugAdapterBase
         {
             r.SetResponse(NmiButtonRequestHandler.HandleRequest(_emulator));
         });
+        Protocol.RegisterRequestType<VeraJp1Request, VeraJp1RequestArguments, VeraJp1RequestResponse>(delegate (IRequestResponder<VeraJp1RequestArguments, VeraJp1RequestResponse> r)
+        {
+            r.SetResponse(VeraJp1RequestHandler.HandleRequest(r.Arguments, _emulator));
+        });
         Protocol.RegisterRequestType<StartAudioRecordingRequest, StartAudioRecordingRequestArguments, StartAudioRecordingRequestResponse>(delegate (IRequestResponder<StartAudioRecordingRequestArguments, StartAudioRecordingRequestResponse> r)
         {
             HandleStartAudioRecordingRequestAsync(r);
@@ -422,6 +426,7 @@ public partial class X16Debug : DebugAdapterBase
         _emulator.SetOptions(emulatiorOptions);
         _emulator.EnableWifi = _debugProject.Wifi;
         _emulator.FxFixed = _debugProject.FxFixed;
+        LoadVeraFlash();
         _emulator.StartRtc(_debugProject.Rtc);
 
         // Clear Ram
@@ -934,6 +939,22 @@ public partial class X16Debug : DebugAdapterBase
             catch (Exception e)
             {
                 Logger.LogError("Error Saving NVRAM:");
+                Logger.LogError(e.Message);
+            }
+        }
+
+        // VERA's flash
+        if (_debugProject != null && !string.IsNullOrWhiteSpace(_debugProject.VeraFlashOutput))
+        {
+            try
+            {
+                var output = Path.GetFullPath(_debugProject.VeraFlashOutput, _debugProject.BasePath);
+                Logger.LogLine($"Saving VERA's flash to {output}");
+                _emulator.SaveVeraFlash(output);
+            }
+            catch (Exception e)
+            {
+                Logger.LogError("Error saving VERA's flash:");
                 Logger.LogError(e.Message);
             }
         }
@@ -2221,6 +2242,27 @@ public partial class X16Debug : DebugAdapterBase
 
     #endregion
 
+    // VERA's flash and JP1, from the project. The flash file is only read: it's saved to veraFlashOutput when the session
+    // ends.
+    private void LoadVeraFlash()
+    {
+        _emulator.VeraFlash.Fill(0xff);
+        _emulator.VeraFlashJp1 = _debugProject!.VeraJp1;
+
+        if (string.IsNullOrWhiteSpace(_debugProject.VeraFlash))
+            return;
+
+        var filename = Path.GetFullPath(_debugProject.VeraFlash, _debugProject.BasePath);
+        if (!File.Exists(filename))
+        {
+            Logger.LogError($"Cannot find VERA's flash '{filename}', so it starts erased.");
+            return;
+        }
+
+        Logger.LogLine($"Loading VERA's flash from '{filename}'.");
+        _emulator.LoadVeraFlash(filename);
+    }
+
     #region Custom X16 Messages
 
     protected override ResponseBody HandleProtocolRequest(string requestType, object requestArgs) =>
@@ -2239,6 +2281,7 @@ public partial class X16Debug : DebugAdapterBase
             "keyboardInput" => KeyboardInputRequestHandler.HandleRequest(requestArgs as KeyboardInputRequestArguments, _emulator),
             "mouseInput" => MouseInputRequestHandler.HandleRequest(requestArgs as MouseInputRequestArguments, _emulator),
             "nmiButton" => NmiButtonRequestHandler.HandleRequest(_emulator),
+            "veraJp1" => VeraJp1RequestHandler.HandleRequest(requestArgs as VeraJp1RequestArguments, _emulator),
             "startAudioRecording" => AudioRecordingRequestHandler.HandleStartRequest(requestArgs as StartAudioRecordingRequestArguments, _serviceManager, _debugProject?.BasePath),
             "stopAudioRecording" => AudioRecordingRequestHandler.HandleStopRequest(_serviceManager),
             _ => base.HandleProtocolRequest(requestType, requestArgs)

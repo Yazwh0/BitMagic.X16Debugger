@@ -399,6 +399,9 @@ internal class VariableManager
         scope.AddVariable(new VariableMap("Frame", "uint", () => $"{_emulator.Vera.Frame_Count}", () => _emulator.Vera.Frame_Count));
 
         scope.AddVariable(new VariableMemory("VRam", () => "0x20000 bytes", "vram", () => _emulator.Vera.Vram.ToArray()));
+        // JP1 closed sends VERA's SPI chip select to its flash rather than the SD card
+        scope.AddVariable(new VariableMap("JP1 Closed", "bool", () => _emulator.VeraFlashJp1, attribute: AttributesValue.IsBoolean, setValue: value => SetFlag(value, b => _emulator.VeraFlashJp1 = b)));
+        scope.AddVariable(new VariableMemory("Flash", () => "0x200000 bytes", "veraflash", () => _emulator.VeraFlash.ToArray()));
 
         scope = GetNewScope("VERA Audio");
 

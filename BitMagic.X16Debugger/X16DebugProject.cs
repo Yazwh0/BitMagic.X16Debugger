@@ -316,6 +316,32 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     [Description("Make VERA FX behave like the official emulator where it differs from the hardware: steep 4bpp lines with the line helper draw properly, accumulating with the multiplier off adds the product, and polygon DATA0 reads with one-byte cycling always move the cache on a byte. Leave this off to see what a real X16 does.")]
     public bool FxFixed { get; set; } = false;
 
+    /// <summary>
+    /// VERA's SPI flash at the start, from a file. Only read.
+    /// </summary>
+    [Category("VERA Flash")]
+    [EditorHint(EditorKind.File, Filter = ["bin"])]
+    [JsonProperty("veraFlash")]
+    [Description("VERA's SPI flash (2MB, which holds its bitstreams) at the start, from a file. The file is only read; use veraFlashOutput to keep what the X16 writes. Without it the flash starts erased.")]
+    public string VeraFlash { get; set; } = "";
+
+    /// <summary>
+    /// Where to save VERA's SPI flash when the session ends.
+    /// </summary>
+    [Category("VERA Flash")]
+    [EditorHint(EditorKind.File, Filter = ["bin"])]
+    [JsonProperty("veraFlashOutput")]
+    [Description("Where to save VERA's SPI flash, all 2MB, when the session ends.")]
+    public string VeraFlashOutput { get; set; } = "";
+
+    /// <summary>
+    /// Start with VERA's JP1 closed.
+    /// </summary>
+    [Category("VERA Flash")]
+    [JsonProperty("veraJp1")]
+    [Description("Start with VERA's JP1 jumper closed, which sends VERA's SPI chip select to its flash rather than the SD card, as when updating VERA from the X16. It can be changed while running.")]
+    public bool VeraJp1 { get; set; } = false;
+
     [Category("Debugging")]
     [JsonProperty("debugMode")]
     [Description("Debug something other than the 6502 code, eg BASIC: the assembly holding the debug mode, and its settings.")]

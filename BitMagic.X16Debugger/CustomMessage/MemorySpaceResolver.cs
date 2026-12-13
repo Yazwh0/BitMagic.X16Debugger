@@ -34,6 +34,8 @@ internal static class MemorySpaceResolver
                 return emulator.SpiOutboundBuffer.Slice(0, (int)emulator.Spi.SendLength);
             case "nvram":
                 return emulator.RtcNvram;
+            case "veraflash":
+                return emulator.VeraFlash;
             default:
                 recognized = false;
                 return Span<byte>.Empty;
