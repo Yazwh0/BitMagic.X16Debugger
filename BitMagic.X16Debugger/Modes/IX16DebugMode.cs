@@ -66,8 +66,9 @@ public interface IX16DebugMode
 /// to the debug information of the program being loaded. Called on the emulator thread at the LOAD call, so
 /// before the bytes are in memory, for every file that exists (not for a verify).
 ///
-/// It's a separate interface so adding it didn't change <see cref="DebugModeApi.Version"/>: a mode that
-/// implements it still runs in an X16D without it, which just never calls it.
+/// It's a separate interface so adding it didn't change <see cref="DebugModeApi.Version"/>, and modes that don't
+/// implement it are unaffected. A mode that does needs an X16D that has it: in an older one the interface type
+/// isn't there, so the mode won't load.
 /// </summary>
 public interface IX16DebugModeLoads
 {
