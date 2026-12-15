@@ -69,6 +69,24 @@ public partial class X16Debug
         }
     }
 
+    /// <summary>
+    /// Tells the mode about a kernal LOAD, if it wants to know (see <see cref="IX16DebugModeLoads"/>).
+    /// </summary>
+    private void NotifyModeOfLoad(DebugModeFileLoad load)
+    {
+        if (_mode is not IX16DebugModeLoads loads)
+            return;
+
+        try
+        {
+            loads.OnFileLoad(load);
+        }
+        catch (Exception e)
+        {
+            Logger.LogError($"Debug mode '{_mode.Name}' failed on the load of '{load.SdCardPath}': {e.Message}");
+        }
+    }
+
     private void UnloadDebugMode()
     {
         _modeHost?.ClearAll();

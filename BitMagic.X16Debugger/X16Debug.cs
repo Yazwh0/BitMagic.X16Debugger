@@ -1893,17 +1893,15 @@ public partial class X16Debug : DebugAdapterBase
                 return;
             }
 
-            var loadAddress = 0;
+            var sdCardFileLength = _emulator.SdCard!.FileSystem.GetFileLength(X16Path.ToSdCardPath(_fileState.Path));
+            var (loadAddress, loadLength, hasHeader) = _fileState.LoadTarget(_emulator.X, _emulator.Y, sdCardFileLength);
             if (_fileState.SecondaryAddress == 0 || _fileState.SecondaryAddress == 2)
-            {
-                loadAddress = _emulator.X + (_emulator.Y << 8);
                 Logger.LogLine($"LOAD called with '{_fileState.Path}' loading to ${loadAddress:X4} (parameters)");
-            }
             else
-            {
-                loadAddress = _fileState.HeaderAddress;
                 Logger.LogLine($"LOAD called with '{_fileState.Path}' loading to ${loadAddress:X4} (file header)");
-            }
+
+            // the debug mode hears about every load, whether or not it's one of the project's files
+            NotifyModeOfLoad(new DebugModeFileLoad(_fileState.Path, AddressFunctions.GetDebuggerAddress(loadAddress, _emulator), loadLength, hasHeader));
 
             var debugableFile = _serviceManager.DebugableFileManager.GetFileOnSdCard(_fileState.Path);
             if (debugableFile != null)
@@ -1912,7 +1910,7 @@ public partial class X16Debug : DebugAdapterBase
 
                 var actualAddress = AddressFunctions.GetDebuggerAddress(loadAddress, _emulator);
 
-                var breakpoints = debugableFile.FileLoaded(_emulator, actualAddress, _fileState.SecondaryAddress < 2, _serviceManager.SourceMapManager, _serviceManager.DebugableFileManager);
+                var breakpoints = debugableFile.FileLoaded(_emulator, actualAddress, hasHeader, _serviceManager.SourceMapManager, _serviceManager.DebugableFileManager);
                 Logger.LogLine("Done");
 
                 foreach (var breakpoint in breakpoints)
@@ -1922,9 +1920,7 @@ public partial class X16Debug : DebugAdapterBase
             }
             else
             {
-                var fileLength = (int)_emulator.SdCard!.FileSystem.GetFileLength(X16Path.ToSdCardPath(_fileState.Path));
-                if (_fileState.SecondaryAddress < 2)
-                    fileLength = -2;
+                var fileLength = loadLength;
 
                 if (fileLength > 0)
                 {
