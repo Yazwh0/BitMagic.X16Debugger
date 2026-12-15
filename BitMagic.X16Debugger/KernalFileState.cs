@@ -30,4 +30,16 @@ internal class KernalFileState
     public int LogicalFile { get; set; }
     public int Device { get; set; }
     public int SecondaryAddress { get; set; }
+
+    /// <summary>
+    /// Where a LOAD of this file puts it, and how many bytes: secondary address 0 and 2 load to the address
+    /// in X/Y, anything else to the header's; all but 2 (a headerless load, of the whole file) skip the 2 byte header.
+    /// </summary>
+    public (int Address, int Length, bool HasHeader) LoadTarget(int x, int y, long fileLength)
+    {
+        var hasHeader = SecondaryAddress != 2;
+        var address = SecondaryAddress == 0 || SecondaryAddress == 2 ? x + (y << 8) : HeaderAddress;
+        var length = (int)Math.Max(0, fileLength - (hasHeader ? 2 : 0));
+        return (address, length, hasHeader);
+    }
 }

@@ -61,6 +61,28 @@ public interface IX16DebugMode
     JToken? CustomRequest(string command, JObject? arguments) => null;
 }
 
+/// <summary>
+/// Optional, for a mode that wants to know when the kernal's LOAD loads a file from the SD card, eg to switch
+/// to the debug information of the program being loaded. Called on the emulator thread at the LOAD call, so
+/// before the bytes are in memory, for every file that exists (not for a verify).
+///
+/// It's a separate interface so adding it didn't change <see cref="DebugModeApi.Version"/>: a mode that
+/// implements it still runs in an X16D without it, which just never calls it.
+/// </summary>
+public interface IX16DebugModeLoads
+{
+    void OnFileLoad(DebugModeFileLoad load);
+}
+
+/// <summary>
+/// A kernal LOAD from the SD card.
+/// </summary>
+/// <param name="SdCardPath">The file, resolved against the X16's current directory, eg '/GAME/LEVEL1.PRG'.</param>
+/// <param name="DebuggerAddress">Where it's loaded to, with the bank (see <see cref="IX16DebugHost.SetSystemBreakpoint"/>).</param>
+/// <param name="Length">How many bytes go into memory: the file's length, less its header if that's skipped.</param>
+/// <param name="HasHeader">Whether the file's 2 byte header is skipped (every secondary address but 2, a headerless load).</param>
+public sealed record DebugModeFileLoad(string SdCardPath, int DebuggerAddress, int Length, bool HasHeader);
+
 public static class DebugModeApi
 {
     /// <summary>The version of <see cref="IX16DebugMode"/> and <see cref="IX16DebugHost"/>; goes up when either changes.</summary>
