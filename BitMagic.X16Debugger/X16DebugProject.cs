@@ -342,6 +342,11 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     [Description("Start with VERA's JP1 jumper closed, which sends VERA's SPI chip select to its flash rather than the SD card, as when updating VERA from the X16. It can be changed while running.")]
     public bool VeraJp1 { get; set; } = false;
 
+    [Category("Recording")]
+    [JsonProperty("record")]
+    [Description("Video recording to MP4, which needs ffmpeg. Records the whole session with wholeSession, otherwise these are the settings for .capturevideo and the Start Recording command.")]
+    public RecordSettings? Record { get; set; }
+
     [Category("Debugging")]
     [JsonProperty("debugMode")]
     [Description("Debug something other than the 6502 code, eg BASIC: the assembly holding the debug mode, and its settings.")]
@@ -540,6 +545,31 @@ public class BitmagicInputFile : IDebugProjectFile
 }
 
 [JsonObject("rtcNvram")]
+public class RecordSettings
+{
+    [JsonProperty("path")]
+    [EditorHint(EditorKind.File, Filter = ["mp4"])]
+    [Description("The MP4 to write, relative to the project. {date} is replaced by the date and time, {n} by the next number that isn't taken. .capturevideo can name its own file.")]
+    public string Path { get; set; } = RecordingManager.DefaultPath;
+
+    [JsonProperty("wholeSession")]
+    [Description("Record from the start of the session to the end.")]
+    public bool WholeSession { get; set; } = false;
+
+    [JsonProperty("scale")]
+    [Description("Whole number scale for the 640x480 display, nearest neighbour so pixels stay sharp. 2 compresses better than 1.")]
+    public int Scale { get; set; } = 2;
+
+    [JsonProperty("lossless")]
+    [Description("If the encoder can't keep up, wait for it rather than repeat frames. Every frame is then recorded, but the emulator can slow down.")]
+    public bool Lossless { get; set; } = false;
+
+    [JsonProperty("ffmpegPath")]
+    [EditorHint(EditorKind.File)]
+    [Description("ffmpeg to use. Found on the PATH if not set.")]
+    public string FfmpegPath { get; set; } = "";
+}
+
 public class RtcNvram
 {
     /// <summary>

@@ -66,6 +66,10 @@ internal class ServiceManager
     private readonly object _audioRecorderLock = new();
     public AudioRecorder? AudioRecorder { get; private set; }
 
+    // Video recording, also shared across connections. Lives as long as this does, so a recording still being written
+    // when a session ends carries on.
+    public RecordingManager RecordingManager { get; } = new();
+
     // Set by the connection that launched the session while it's running the emulator, so an attach-only
     // connection can have something done while the emulator's stopped (eg take a snapshot).
     public Action<Action>? RunWhileStopped { get; set; }
@@ -87,6 +91,7 @@ internal class ServiceManager
     {
         // The recorder reads the emulator's native audio buffer, so it must stop before that's freed.
         StopAudioRecording();
+        RecordingManager.Stop(); // takes no more frames; the MP4 is finished in the background, it has its own copies
 
         var old = Emulator;
         Emulator = _getNewEmulatorInstance(null);
