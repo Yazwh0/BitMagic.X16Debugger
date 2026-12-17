@@ -213,6 +213,15 @@ public partial class X16Debug : DebugAdapterBase
         {
             HandleStopAudioRecordingRequestAsync(r);
         });
+        Protocol.RegisterRequestType<StartVideoRecordingRequest, StartVideoRecordingRequestArguments, StartVideoRecordingRequestResponse>(delegate (IRequestResponder<StartVideoRecordingRequestArguments, StartVideoRecordingRequestResponse> r)
+        {
+            r.SetResponse(VideoRecordingRequestHandler.HandleStartRequest(r.Arguments, _serviceManager));
+        });
+        Protocol.RegisterRequestType<StopVideoRecordingRequest, StopVideoRecordingRequestArguments, StopVideoRecordingRequestResponse>(delegate (IRequestResponder<StopVideoRecordingRequestArguments, StopVideoRecordingRequestResponse> r)
+        {
+            // responds when the MP4 is written, without holding up other requests
+            VideoRecordingRequestHandler.HandleStopRequest(r.Arguments, _serviceManager).ContinueWith(t => r.SetResponse(t.Result), TaskScheduler.Default);
+        });
         Protocol.RegisterRequestType<TakeSnapshotRequest, TakeSnapshotRequestArguments, SnapshotRequestResponse>(delegate (IRequestResponder<TakeSnapshotRequestArguments, SnapshotRequestResponse> r)
         {
             HandleTakeSnapshotRequestAsync(r);
@@ -428,6 +437,12 @@ public partial class X16Debug : DebugAdapterBase
         _emulator.FxFixed = _debugProject.FxFixed;
         LoadVeraFlash();
         _emulator.StartRtc(_debugProject.Rtc);
+
+        var recording = _serviceManager.RecordingManager;
+        recording.Settings = _debugProject.Record ?? new RecordSettings();
+        recording.BasePath = _debugProject.BasePath;
+        recording.Logger = Logger;
+        recording.SendEvent = e => Protocol.SendEvent(e);
 
         // Clear Ram
         if (_debugProject.MemoryFillValue != 0)
@@ -855,6 +870,18 @@ public partial class X16Debug : DebugAdapterBase
         _emulator.Control = Control.Paused; // wait for main window
         _emulator.FrameControl = FrameControl.Synced;
 
+        if (_debugProject.Record?.WholeSession == true)
+        {
+            try
+            {
+                _serviceManager.RecordingManager.StartWholeSession(_emulator);
+            }
+            catch (Exception e)
+            {
+                Logger.LogError($"Can't record the session: {e.Message}");
+            }
+        }
+
         _running = true;
         _debugThread = new SysThread(DebugLoop);
         _debugThread.Name = "DebugLoop Thread";
@@ -926,6 +953,9 @@ public partial class X16Debug : DebugAdapterBase
             Logger.LogError($"Debug thread did not stop within {joinTimeout.TotalSeconds:0}s; continuing teardown regardless (native memory may still be in use).");
         if (!windowJoin.Result)
             Logger.LogError($"Window thread did not stop within {joinTimeout.TotalSeconds:0}s; continuing teardown regardless.");
+
+        // finish any video recording, waiting a little as X16D may exit once this returns
+        _serviceManager.RecordingManager.StopAndWait(TimeSpan.FromSeconds(20));
 
         // persist anything that needs it
         // RTC NVRAM
@@ -1609,8 +1639,58 @@ public partial class X16Debug : DebugAdapterBase
         }
     }
 
+    // .capturevideo, on the debug loop thread with the emulator stopped for the action
+    private void HandleCaptureVideo(CaptureVideoAction capture)
+    {
+        var recording = _serviceManager.RecordingManager;
+
+        if (recording.WholeSession)
+        {
+            Logger.LogLine($".capturevideo {capture.Command.ToString().ToLower()} ignored, the whole session is being recorded.");
+            return;
+        }
+
+        try
+        {
+            switch (capture.Command)
+            {
+                case CaptureVideoCommand.Start:
+                case CaptureVideoCommand.Call:
+                    if (recording.Current != null)
+                    {
+                        Logger.LogLine($".capturevideo {capture.Command.ToString().ToLower()} ignored, already recording to '{recording.Current.Path}'.");
+                        return;
+                    }
+
+                    if (capture.Command == CaptureVideoCommand.Call)
+                        recording.StartForCall(_emulator, capture.Filename);
+                    else
+                        recording.Start(_emulator, capture.Filename);
+                    return;
+
+                case CaptureVideoCommand.Stop:
+                    recording.Stop();
+                    return;
+            }
+        }
+        catch (Exception e)
+        {
+            Logger.LogError($".capturevideo {capture.Command.ToString().ToLower()} failed: {e.Message}");
+        }
+    }
+
     private void HandleStackbreakpointHit()
     {
+        // the routine a '.capturevideo call' was in has returned. A step over or out can share its stack slot, so check
+        // whatever the breakpoint was for.
+        _serviceManager.RecordingManager.CallReturned(_emulator);
+
+        if (_emulator.State.StackBreakpointHit == RecordingManager.CallReturn)
+        {
+            _emulator.Stepping = false;
+            return;
+        }
+
         // LoadCheck is the generic file IO check, set for every call in FileIoCalls.
         if (_emulator.State.StackBreakpointHit == DebugConstants.LoadCheck)
         {
@@ -1769,10 +1849,8 @@ public partial class X16Debug : DebugAdapterBase
                     {
                         Logger.LogLine($"Could not find debugger info for '{debugLocalAction.Filename}'.");
                     }
-                    break;
                 }
-
-                if (action is ExceptionAction _)
+                else if (action is ExceptionAction _)
                 {
                     if (_serviceManager.ExceptionManager.IsSet("EXP"))
                     {
@@ -1780,10 +1858,13 @@ public partial class X16Debug : DebugAdapterBase
                         this.Protocol.SendEvent(new StoppedEvent(StoppedEvent.ReasonValue.Exception, "Exception within code raised.", 0, null, true));
                         stepping = true;
                     }
-
-                    break;
+                }
+                else if (action is CaptureVideoAction capture)
+                {
+                    HandleCaptureVideo(capture);
                 }
 
+                // every action on the line runs, eg a .debugload and a .capturevideo
                 action = action.NextAction;
             }
 
@@ -2280,6 +2361,8 @@ public partial class X16Debug : DebugAdapterBase
             "veraJp1" => VeraJp1RequestHandler.HandleRequest(requestArgs as VeraJp1RequestArguments, _emulator),
             "startAudioRecording" => AudioRecordingRequestHandler.HandleStartRequest(requestArgs as StartAudioRecordingRequestArguments, _serviceManager, _debugProject?.BasePath),
             "stopAudioRecording" => AudioRecordingRequestHandler.HandleStopRequest(_serviceManager),
+            "startVideoRecording" => VideoRecordingRequestHandler.HandleStartRequest(requestArgs as StartVideoRecordingRequestArguments, _serviceManager),
+            "stopVideoRecording" => VideoRecordingRequestHandler.HandleStopRequest(requestArgs as StopVideoRecordingRequestArguments, _serviceManager).GetAwaiter().GetResult(),
             _ => base.HandleProtocolRequest(requestType, requestArgs)
         };
 
