@@ -235,6 +235,10 @@ static class Program
                 {
                     debugger.Logger.LogLine("Starting");
                     debugger.Run();
+
+                    // stdin closed: the client has gone, perhaps without a disconnect (eg X16M
+                    // killed). Stop the session so its threads don't keep X16D running.
+                    debugger.EndSessionIfActive();
                     debugger.Logger.LogLine("Finished. (Normally)");
                 }
                 catch (Exception e)
@@ -251,10 +255,14 @@ static class Program
             File.WriteAllText(Path.Combine(Path.GetTempPath(), $"bitmagic_crash_{DateTime.Now:yyyyMMdd_HHmmss}.txt"),
                 e.Message + Environment.NewLine + e.StackTrace);
 
+            // Environment.Exit rather than return: a wedged emulator or window thread is a
+            // foreground thread and would otherwise keep the process alive with no client.
+            Environment.Exit(1);
             return 1;
         }
 
         Console.WriteLine("Exiting.");
+        Environment.Exit(0);
         return 0;
     }
 
