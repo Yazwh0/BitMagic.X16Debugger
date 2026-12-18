@@ -47,6 +47,10 @@ public partial class X16Debug : DebugAdapterBase
 
     private bool _running = true;
 
+    // a launch has started the emulator and window threads, which only EndSession stops
+    private bool _sessionLaunched;
+    private readonly object _endSessionLock = new();
+
     private readonly ManualResetEvent _runEvent = new ManualResetEvent(false);
     private readonly object SyncObject = new object();
 
@@ -921,12 +925,40 @@ public partial class X16Debug : DebugAdapterBase
         _serviceManager.RunWhileStopped = RunWhileStopped;
         _serviceManager.RunIfStopped = RunIfStopped;
         ServiceManagerFactory.IsSessionActive = true;
+        lock (_endSessionLock)
+            _sessionLaunched = true;
         return new LaunchResponse();
     }
 
     protected override DisconnectResponse HandleDisconnectRequest(DisconnectArguments arguments)
     {
         RequireNotAttachOnly("disconnect");
+        EndSession(force: true);
+        return new DisconnectResponse();
+    }
+
+    /// <summary>
+    /// Tears down a launched session if there still is one: what a disconnect does. For when the
+    /// client goes away without disconnecting (eg X16M killed), as the emulator and window threads
+    /// would otherwise keep the process running with nobody connected.
+    /// </summary>
+    public void EndSessionIfActive()
+    {
+        if (_attachOnly)
+            return;
+
+        EndSession();
+    }
+
+    private void EndSession(bool force = false)
+    {
+        lock (_endSessionLock)
+        {
+            if (!_sessionLaunched && !force)
+                return;
+            _sessionLaunched = false;
+        }
+
         ServiceManagerFactory.IsSessionActive = false;
         _serviceManager.RunWhileStopped = null;
         _serviceManager.RunIfStopped = null;
@@ -996,8 +1028,6 @@ public partial class X16Debug : DebugAdapterBase
         {
             _serviceManager.SourceMapManager.AddSymbolsFromMachine(_machine);
         }
-
-        return new DisconnectResponse();
     }
 
     #endregion
