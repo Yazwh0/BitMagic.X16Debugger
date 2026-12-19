@@ -32,6 +32,11 @@ internal class ProjectBuilder(ProjectService projectService, ServiceManager serv
 
         serviceManager.ExpressionManager.ClearStates();
 
+        // made now, as template code can write its own files there while it builds
+        var outputFolder = OutputFolderPath(project);
+        if (outputFolder != null)
+            Directory.CreateDirectory(outputFolder);
+
         var hoverUnits = new List<HoverUnit>();
 
         // every file built, so two with the same name or output file are caught
@@ -110,22 +115,24 @@ internal class ProjectBuilder(ProjectService projectService, ServiceManager serv
     // The name alone would miss a file in a folder.
     internal static string AutobootPath(IBinaryFile file) => file.Path.Replace('\\', '/');
 
-    private void WriteOutputFiles(X16DebugProject project)
+    // the project's outputFolder as a full path, or null if there isn't one. A relative one is from the workspace folder.
+    private string? OutputFolderPath(X16DebugProject project)
     {
         if (string.IsNullOrWhiteSpace(project.OutputFolder))
+            return null;
+
+        return Path.GetFullPath(Path.Combine(projectService.WorkspaceFolder ?? "", project.OutputFolder));
+    }
+
+    private void WriteOutputFiles(X16DebugProject project)
+    {
+        var outputFolder = OutputFolderPath(project);
+        if (outputFolder == null)
             return;
 
         foreach (var f in serviceManager.DebugableFileManager.GetBitMagicFilesToWrite().Where(i => !i.Written))
         {
-            string path = "";
-            if (Path.IsPathRooted(project.OutputFolder))
-            {
-                path = Path.GetFullPath(Path.Combine(project.OutputFolder, f.Path));
-            }
-            else
-            {
-                path = Path.GetFullPath(Path.Combine(projectService.WorkspaceFolder ?? "", project.OutputFolder, f.Path));
-            }
+            var path = Path.GetFullPath(Path.Combine(outputFolder, f.Path));
 
             Logger.Log($"Writing to '{path}'... ");
             var directory = Path.GetDirectoryName(path);
