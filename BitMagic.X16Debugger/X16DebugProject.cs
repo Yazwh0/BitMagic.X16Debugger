@@ -309,11 +309,11 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     public string Rtc { get; set; } = "host";
 
     /// <summary>
-    /// Make VERA FX behave like the official emulator where it differs from the hardware (the VERA Verilog).
+    /// Make VERA behave like the official emulator where it differs from the hardware (the VERA Verilog): VERA FX, and the palette offset in 1bpp bitmaps.
     /// </summary>
     [Category("Hardware")]
     [JsonProperty("fxFixed")]
-    [Description("Make VERA FX behave like the official emulator where it differs from the hardware: steep 4bpp lines with the line helper draw properly, accumulating with the multiplier off adds the product, and polygon DATA0 reads with one-byte cycling always move the cache on a byte. Leave this off to see what a real X16 does.")]
+    [Description("Make VERA behave like the official emulator where it differs from the hardware: 1bpp bitmaps use the palette offset, steep 4bpp lines with the line helper draw properly, accumulating with the multiplier off adds the product, and polygon DATA0 reads with one-byte cycling always move the cache on a byte. Leave this off to see what a real X16 does.")]
     public bool FxFixed { get; set; } = false;
 
     /// <summary>
