@@ -17,6 +17,8 @@ internal class ExpressionManager
     private readonly List<CompileState> _states = new();
     private readonly Emulator _emulator;
     private readonly MemoryWrapper _memoryWrapper;
+    // where the .log or .exception being shown is in the code, so its names are found from there
+    private BitMagic.Compiler.Variables? _messageVariables;
 
     internal ExpressionManager(VariableManager variableManager, Emulator emulator)
     {
@@ -110,6 +112,12 @@ internal class ExpressionManager
             return;
         }
 
+        if (_messageVariables != null && _messageVariables.TryGetValueIgnoringVisibility(e.Name, new Common.SourceFilePosition(), out var local))
+        {
+            e.Value = ActualValue(local);
+            return;
+        }
+
         // Evaluator.Variables is whatever the compiler last evaluated against, it is not set for states that
         // weren't compiled (eg cc65), so fall back to the default procedure which looks up the whole tree.
         foreach (var state in _states)
@@ -123,10 +131,7 @@ internal class ExpressionManager
 
             if (found)
             {
-                // a .debugalias is its expression, it has no address of its own
-                e.Value = result is Common.DebuggerVariable alias ?
-                    _evaluator.Evaluate(alias.Expression) :
-                    result!.GetActualValue(_memoryWrapper);
+                e.Value = ActualValue(result!);
                 return;
             }
         }
@@ -142,6 +147,12 @@ internal class ExpressionManager
             }
         }
     }
+
+    // a .debugalias is its expression, it has no address of its own
+    private object? ActualValue(Common.IAsmVariable variable) =>
+        variable is Common.DebuggerVariable alias ?
+            _evaluator.Evaluate(alias.Expression) :
+            variable.GetActualValue(_memoryWrapper);
 
     /// <summary>
     /// For reuse, rather than returning data via DAP
@@ -201,6 +212,27 @@ internal class ExpressionManager
         catch (Exception e)
         {
             return e.Message;
+        }
+    }
+
+    /// <summary>
+    /// The text of a .log or .exception. An expression is shown with its value, eg 'CPU.A = 0x01'.
+    /// </summary>
+    public string FormatMessage(DebugMessage message)
+    {
+        _messageVariables = message.Variables;
+
+        try
+        {
+            return message.IsExpression ? $"{message.Text} = {Evaluate(message.Text)}" : Evaluate($"$\"{message.Text}\"");
+        }
+        catch (Exception e)
+        {
+            return $"{message.Text}: {e.Message}";
+        }
+        finally
+        {
+            _messageVariables = null;
         }
     }
 

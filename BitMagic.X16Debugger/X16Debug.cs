@@ -1311,7 +1311,9 @@ public partial class X16Debug : DebugAdapterBase
             switch (returnCode)
             {
                 case Emulator.EmulatorResult.Stepping:
-                    this.Protocol.SendEvent(new StoppedEvent(StoppedEvent.ReasonValue.Step, "Stepping", 0, null, true));
+                    // the emulator doesn't check for these while it's stepping, and won't when it carries on from here
+                    if (!RunDebugActions(_emulator.Breakpoints[_emulator.Pc]))
+                        this.Protocol.SendEvent(new StoppedEvent(StoppedEvent.ReasonValue.Step, "Stepping", 0, null, true));
                     _emulator.Stepping = true;
                     break;
                 case Emulator.EmulatorResult.DebugOpCode:
@@ -1764,25 +1766,17 @@ public partial class X16Debug : DebugAdapterBase
 
         var (breakpointState, breakpointType) = _serviceManager.BreakpointManager.GetCurrentBreakpoint(_emulator.Pc, _emulator.Memory[0x00], _emulator.Memory[0x01]);
 
-        if ((breakpointType & DebugConstants.SystemBreakpoint) != 0 ||
-            (breakpointType & DebugConstants.DebugAction) != 0)
-        {
-            // debugger breakpoint
-            HandleDebuggerBreakpoint(breakpointType);
+        // stopped for a .exception, which says more than a breakpoint on the same line would
+        if (RunDebugActions(breakpointType))
+            return;
 
-            // if this is just a debugger breakpoint or a debug action continue
-            if (((breakpointType & 0x0f) ^ DebugConstants.SystemBreakpoint) == 0)
-            {
-                //_emulator.Stepping = false;
-                return;
-            }
+        if ((breakpointType & DebugConstants.SystemBreakpoint) != 0)
+            HandleDebuggerBreakpoint();
 
-            if (((breakpointType & 0x0f) ^ DebugConstants.DebugAction) == 0)
-            {
-                //_emulator.Stepping = false;
-                return;
-            }
-        }
+        // if this is just a debugger breakpoint or a debug action continue
+        if ((breakpointType & (DebugConstants.SystemBreakpoint | DebugConstants.DebugAction)) != 0 &&
+            (breakpointType & DebugConstants.Breakpoint) == 0)
+            return;
 
         if (breakpointState == null || BreakpointActive(breakpointState))
         {
@@ -1836,72 +1830,92 @@ public partial class X16Debug : DebugAdapterBase
     private static readonly byte[] InvalidBytes = "\"*+,/:;<=>?[\\]|"u8.ToArray();
     private static bool Contains(byte[] array, byte val) => Array.IndexOf(array, val) >= 0;
 
-    private void HandleDebuggerBreakpoint(uint breakpointType)
+    /// <summary>
+    /// Runs the directives on the current line: .log, .exception, .debugload and .capturevideo. True if a .exception has
+    /// stopped the program.
+    /// </summary>
+    private bool RunDebugActions(uint breakpointType)
     {
-        if ((breakpointType & 0x0e) == DebugConstants.DebugAction)
+        if ((breakpointType & DebugConstants.DebugAction) == 0)
+            return false;
+
+        // look for the action
+        var actionId = breakpointType >> 8;
+
+        var action = _serviceManager.DebugActionManager.GetAction(actionId);
+
+        if (action == null)
         {
-            // look for the action
-            var actionId = breakpointType >> 8;
-
-            var action = _serviceManager.DebugActionManager.GetAction(actionId);
-
-            if (action == null)
-            {
-                Logger.LogLine($"Error: Could not find actionId {actionId}.");
-                return;
-            }
-
-            var wasStepping = _emulator.Stepping;
-            var stepping = wasStepping;
-
-            while (action != null)
-            {
-                if (action is DebugLoadAction debugLocalAction)
-                {
-                    // the filename is normally from the root of the SD card, but can be relative to the DOS current directory
-                    var debugableFile = _serviceManager.DebugableFileManager.GetFile_New(debugLocalAction.Filename)
-                        ?? _serviceManager.DebugableFileManager.GetFileOnSdCard(_serviceManager.DirectoryTracker.Resolve(debugLocalAction.Filename));
-                    if (debugableFile != null)
-                    {
-                        Logger.Log($"Loading requested debugger info for '{debugLocalAction.Filename}' at ${debugLocalAction.Address:X4}... ");
-
-                        var actualAddress = AddressFunctions.GetDebuggerAddress(debugLocalAction.Address, _emulator);
-
-                        var breakpoints = debugableFile.FileLoaded(_emulator, actualAddress, _fileState.SecondaryAddress < 2, _serviceManager.SourceMapManager, _serviceManager.DebugableFileManager);
-                        Logger.LogLine("Done");
-
-                        foreach (var breakpoint in breakpoints)
-                        {
-                            Protocol.SendEvent(new BreakpointEvent(BreakpointEvent.ReasonValue.Changed, breakpoint));
-                        }
-                    }
-                    else
-                    {
-                        Logger.LogLine($"Could not find debugger info for '{debugLocalAction.Filename}'.");
-                    }
-                }
-                else if (action is ExceptionAction _)
-                {
-                    if (_serviceManager.ExceptionManager.IsSet("EXP"))
-                    {
-                        _serviceManager.ExceptionManager.LastException = "EXP";
-                        this.Protocol.SendEvent(new StoppedEvent(StoppedEvent.ReasonValue.Exception, "Exception within code raised.", 0, null, true));
-                        stepping = true;
-                    }
-                }
-                else if (action is CaptureVideoAction capture)
-                {
-                    HandleCaptureVideo(capture);
-                }
-
-                // every action on the line runs, eg a .debugload and a .capturevideo
-                action = action.NextAction;
-            }
-
-            _emulator.Stepping = stepping;
-            return;
+            Logger.LogLine($"Error: Could not find actionId {actionId}.");
+            return false;
         }
 
+        var stepping = _emulator.Stepping;
+        var raised = false;
+
+        while (action != null)
+        {
+            if (action is DebugLoadAction debugLocalAction)
+            {
+                // the filename is normally from the root of the SD card, but can be relative to the DOS current directory
+                var debugableFile = _serviceManager.DebugableFileManager.GetFile_New(debugLocalAction.Filename)
+                    ?? _serviceManager.DebugableFileManager.GetFileOnSdCard(_serviceManager.DirectoryTracker.Resolve(debugLocalAction.Filename));
+                if (debugableFile != null)
+                {
+                    Logger.Log($"Loading requested debugger info for '{debugLocalAction.Filename}' at ${debugLocalAction.Address:X4}... ");
+
+                    var actualAddress = AddressFunctions.GetDebuggerAddress(debugLocalAction.Address, _emulator);
+
+                    var breakpoints = debugableFile.FileLoaded(_emulator, actualAddress, _fileState.SecondaryAddress < 2, _serviceManager.SourceMapManager, _serviceManager.DebugableFileManager);
+                    Logger.LogLine("Done");
+
+                    foreach (var breakpoint in breakpoints)
+                    {
+                        Protocol.SendEvent(new BreakpointEvent(BreakpointEvent.ReasonValue.Changed, breakpoint));
+                    }
+                }
+                else
+                {
+                    Logger.LogLine($"Could not find debugger info for '{debugLocalAction.Filename}'.");
+                }
+            }
+            else if (action is ExceptionAction exception)
+            {
+                if (_serviceManager.ExceptionManager.IsSet("EXP"))
+                {
+                    var message = ExceptionManager.CodeException;
+
+                    if (exception.Message != null)
+                    {
+                        message = _serviceManager.ExpressionManager.FormatMessage(exception.Message);
+                        Logger.LogError(message);
+                    }
+
+                    _serviceManager.ExceptionManager.LastException = "EXP";
+                    _serviceManager.ExceptionManager.LastExceptionMessage = message;
+                    this.Protocol.SendEvent(new StoppedEvent(StoppedEvent.ReasonValue.Exception, message, 0, null, true));
+                    raised = true;
+                }
+            }
+            else if (action is LogAction log)
+            {
+                Logger.LogLine(_serviceManager.ExpressionManager.FormatMessage(log.Message));
+            }
+            else if (action is CaptureVideoAction capture)
+            {
+                HandleCaptureVideo(capture);
+            }
+
+            // every action on the line runs, eg a .debugload and a .capturevideo
+            action = action.NextAction;
+        }
+
+        _emulator.Stepping = stepping || raised;
+        return raised;
+    }
+
+    private void HandleDebuggerBreakpoint()
+    {
         if (FileIoCalls.TryGetValue(_emulator.Pc, out var fileIoCall) && _serviceManager.ExceptionManager.IsSet("FIO"))
         {
             // inject a stop in the stack so we can hook the return and check for an error.
