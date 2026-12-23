@@ -148,14 +148,19 @@ internal class BreakpointManager
         return toReturn;
     }
 
+    // Sets or clears the breakpoint at an address, leaving anything else there: the line's .log, .exception, .nostop and so
+    // on belong to the code, so stay until something else is loaded over it.
+    private void SetBreakpointValue(int address, uint value) =>
+        _emulator.Breakpoints[address] = (_emulator.Breakpoints[address] & ~(DebugConstants.Breakpoint | DebugConstants.SystemBreakpoint)) | value;
+
     public void ClearBreakpoints(DebugWrapper wrapper)
     {
         foreach (var bp in wrapper.Breakpoints)
         {
             if (bp.PrimaryAddress != 0)
-                _emulator.Breakpoints[bp.PrimaryAddress] &= DebugConstants.SystemBreakpoint;
+                SetBreakpointValue(bp.PrimaryAddress, _emulator.Breakpoints[bp.PrimaryAddress] & DebugConstants.SystemBreakpoint);
             if (bp.SecondaryAddress != 0)
-                _emulator.Breakpoints[bp.SecondaryAddress] &= DebugConstants.SystemBreakpoint;
+                SetBreakpointValue(bp.SecondaryAddress, _emulator.Breakpoints[bp.SecondaryAddress] & DebugConstants.SystemBreakpoint);
 
             var thisAddress = bp.SecondaryAddress == 0 ? bp.PrimaryAddress : bp.SecondaryAddress;
             if (_breakpoints.ContainsKey(thisAddress))
@@ -241,10 +246,10 @@ internal class BreakpointManager
                     b.SecondaryAddress = secondAddress;
 
                     if (address < 0xa000 || bank == currentBank)
-                        _emulator.Breakpoints[address] = breakpointValue;
+                        SetBreakpointValue(address, breakpointValue);
 
                     if (secondAddress != 0)
-                        _emulator.Breakpoints[secondAddress] = breakpointValue;
+                        SetBreakpointValue(secondAddress, breakpointValue);
 
                     var thisAddress = secondAddress == 0 ? address : secondAddress;
                     if (!_breakpoints.ContainsKey(thisAddress))
@@ -283,10 +288,10 @@ internal class BreakpointManager
                     var currentBank = address >= 0xc000 ? _emulator.RomBankAct : _emulator.RamBankAct;
 
                     if (address < 0xa000 || bank == currentBank)
-                        _emulator.Breakpoints[address] = breakpointValue;
+                        SetBreakpointValue(address, breakpointValue);
 
                     if (secondAddress != 0)
-                        _emulator.Breakpoints[secondAddress] = breakpointValue;
+                        SetBreakpointValue(secondAddress, breakpointValue);
 
                     var thisAddress = secondAddress == 0 ? address : secondAddress;
                     if (!_breakpoints.ContainsKey(thisAddress))
@@ -355,9 +360,9 @@ internal class BreakpointManager
 
                 var (offset, secondOffset) = AddressFunctions.GetMemoryLocations(breakpoint.RamBank > 0 ? breakpoint.RamBank : breakpoint.RomBank, breakpoint.Address);
 
-                _emulator.Breakpoints[offset] = breakpointValue;
+                SetBreakpointValue(offset, breakpointValue);
                 if (secondOffset != 0)
-                    _emulator.Breakpoints[secondOffset] = breakpointValue;
+                    SetBreakpointValue(secondOffset, breakpointValue);
 
                 var thisAddress = secondOffset == 0 ? offset : secondOffset;
                 if (_breakpoints.ContainsKey(thisAddress))
@@ -408,10 +413,10 @@ internal class BreakpointManager
 
                 // only set local breakpoint if we're in the right bank
                 if (address < 0xa000 || bank == currentBank)
-                    _emulator.Breakpoints[address] = breakpointValue;
+                    SetBreakpointValue(address, breakpointValue);
 
                 if (secondAddress != 0)
-                    _emulator.Breakpoints[secondAddress] = breakpointValue;
+                    SetBreakpointValue(secondAddress, breakpointValue);
 
                 var thisAddress = secondAddress == 0 ? address : secondAddress;
                 if (!_breakpoints.ContainsKey(thisAddress))
@@ -436,9 +441,9 @@ internal class BreakpointManager
 
             var (offset, secondOffset) = AddressFunctions.GetMemoryLocations(i.Address >= 0xc000 ? i.RomBank : i.RamBank, i.Address);
 
-            _emulator.Breakpoints[offset] = breakpointValue;
+            SetBreakpointValue(offset, breakpointValue);
             if (secondOffset != 0)
-                _emulator.Breakpoints[secondOffset] = breakpointValue;
+                SetBreakpointValue(secondOffset, breakpointValue);
 
             var thisAddress = secondOffset == 0 ? offset : secondOffset;
             _breakpoints.Remove(thisAddress);
@@ -530,10 +535,10 @@ internal class BreakpointManager
 
             // only set local breakpoint if we're in the right bank
             if (lowAddress < 0xa000 || bank == currentBank)
-                _emulator.Breakpoints[address] = breakpointValue;
+                SetBreakpointValue(address, breakpointValue);
 
             if (secondAddress != 0)
-                _emulator.Breakpoints[secondAddress] = breakpointValue;
+                SetBreakpointValue(secondAddress, breakpointValue);
 
             var thisAddress = secondAddress == 0 ? address : secondAddress;
             if (!_breakpoints.ContainsKey(thisAddress))
@@ -891,10 +896,10 @@ internal class BreakpointManager
 
             // only set local breakpoint if we're in the right bank
             if (lowAddress < 0xa000 || bank == currentBank)
-                _emulator.Breakpoints[address] = breakpointValue;
+                SetBreakpointValue(address, breakpointValue);
 
             if (secondAddress != 0)
-                _emulator.Breakpoints[secondAddress] = breakpointValue;
+                SetBreakpointValue(secondAddress, breakpointValue);
         }
     }
 }

@@ -9,6 +9,8 @@ internal class ExceptionManager
     private readonly Dictionary<string, Breakpoint> _breakpoints;
     private readonly Dictionary<string, Breakpoint> _setBreakpoints = new();
 
+    public const string CodeException = "Exception raised within code.";  // for a .exception without a message
+
     public string LastException { get; set; } = "";
     public string LastExceptionMessage { get; set; } = "";
 
@@ -91,7 +93,7 @@ internal class ExceptionManager
         LastException switch
         {
             "BRK" => new ExceptionInfoResponse() { Description = "BRK has been hit.", ExceptionId = "BRK" },
-            "EXP" => new ExceptionInfoResponse() { Description = "Exception raised within code.", ExceptionId = "EXP" },
+            "EXP" => new ExceptionInfoResponse() { Description = LastExceptionMessage, ExceptionId = "EXP" },
             "FIO" => new ExceptionInfoResponse() { Description = string.IsNullOrWhiteSpace(LastExceptionMessage) ? "File IO Exception." : LastExceptionMessage, ExceptionId = "FIO" },
             "MODE" => new ExceptionInfoResponse() { Description = LastExceptionMessage, ExceptionId = "MODE", BreakMode = ExceptionBreakMode.Always },
             _ => new ExceptionInfoResponse() { Description = "Unknown exception", ExceptionId = "UNK" }
