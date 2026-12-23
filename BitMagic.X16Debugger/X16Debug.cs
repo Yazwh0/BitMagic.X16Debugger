@@ -2143,6 +2143,7 @@ public partial class X16Debug : DebugAdapterBase
         }
 
         toReturn.BytesWritten = MemorySpaceResolver.Write(data, arguments.Offset ?? 0, Convert.FromBase64String(arguments.Data));
+        _emulator.DisplayChanged(); // it might be VRAM, and the emulator only draws when something has changed
         toReturn.Offset = arguments.Offset;
 
         return toReturn;
