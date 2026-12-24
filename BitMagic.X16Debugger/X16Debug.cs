@@ -1341,6 +1341,10 @@ public partial class X16Debug : DebugAdapterBase
                     {
                         HandleBeamBreakpointHit();
                     }
+                    if ((_emulator.BreakpointSource & Emulator.BreakpointSourceType.Spi) != 0)
+                    {
+                        HandleSpiMisuse();
+                    }
 
                     break;
                 case Emulator.EmulatorResult.UnknownOpCode:
@@ -1641,6 +1645,22 @@ public partial class X16Debug : DebugAdapterBase
         {
             this.Protocol.SendEvent(stopEvent);
         }
+    }
+
+    // A command sent to the SD card while it was reading a block. The emulator only flags it when the "SD Card Misuse"
+    // exception is on (ExceptionManager), so it always stops (BitMagic #194).
+    private void HandleSpiMisuse()
+    {
+        var command = _emulator.SpiMisuseCommand;
+        var message = $"CMD{command} was sent to the SD card while it was reading a block. The card rejects it (R1 $04, " +
+            "illegal command) and drops the read. Only CMD12 can stop a read: finish the block and its CRC first, or send CMD12.";
+
+        Logger.LogError(message);
+
+        _serviceManager.ExceptionManager.LastException = "SPI";
+        _serviceManager.ExceptionManager.LastExceptionMessage = message;
+        this.Protocol.SendEvent(new StoppedEvent(StoppedEvent.ReasonValue.Exception, message, 0, null, true));
+        _emulator.Stepping = true;
     }
 
     private void HandleBeamBreakpointHit()
