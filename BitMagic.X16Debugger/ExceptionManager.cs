@@ -22,7 +22,8 @@ internal class ExceptionManager
         {
             { "BRK", new Breakpoint() { Id = idManager.GetId(), Verified = true } },
             { "EXP", new Breakpoint() { Id = idManager.GetId(), Verified = true } },
-            { "FIO", new Breakpoint() { Id = idManager.GetId(), Verified = true } }
+            { "FIO", new Breakpoint() { Id = idManager.GetId(), Verified = true } },
+            { "SPI", new Breakpoint() { Id = idManager.GetId(), Verified = true } }
         };
     }
 
@@ -54,6 +55,15 @@ internal class ExceptionManager
             Default = true,
             SupportsCondition = false,
             ConditionDescription = ""
+        },
+        new ExceptionBreakpointsFilter()
+        {
+            Filter = "SPI",
+            Label = "SD Card Misuse",
+            Description = "A command was sent to the SD card while it was reading a block. The card rejects anything but CMD12 and drops the read.",
+            Default = true,
+            SupportsCondition = false,
+            ConditionDescription = ""
         }
     };
 
@@ -72,6 +82,7 @@ internal class ExceptionManager
                 case "BRK":
                 case "EXP":
                 case "FIO":
+                case "SPI":
                     _setBreakpoints.Add(i, _breakpoints[i]);
                     break;
                 default:
@@ -85,6 +96,7 @@ internal class ExceptionManager
         }
 
         _emulator.Brk_Causes_Stop = _setBreakpoints.ContainsKey("BRK");
+        _emulator.SpiMisuseStops = _setBreakpoints.ContainsKey("SPI");
 
         return toReturn;
     }
@@ -95,6 +107,7 @@ internal class ExceptionManager
             "BRK" => new ExceptionInfoResponse() { Description = "BRK has been hit.", ExceptionId = "BRK" },
             "EXP" => new ExceptionInfoResponse() { Description = LastExceptionMessage, ExceptionId = "EXP" },
             "FIO" => new ExceptionInfoResponse() { Description = string.IsNullOrWhiteSpace(LastExceptionMessage) ? "File IO Exception." : LastExceptionMessage, ExceptionId = "FIO" },
+            "SPI" => new ExceptionInfoResponse() { Description = LastExceptionMessage, ExceptionId = "SPI" },
             "MODE" => new ExceptionInfoResponse() { Description = LastExceptionMessage, ExceptionId = "MODE", BreakMode = ExceptionBreakMode.Always },
             _ => new ExceptionInfoResponse() { Description = "Unknown exception", ExceptionId = "UNK" }
         };
