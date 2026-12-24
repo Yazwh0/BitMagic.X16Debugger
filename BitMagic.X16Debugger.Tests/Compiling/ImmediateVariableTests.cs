@@ -20,7 +20,7 @@ public class ImmediateVariableTests
     .padvar byte ram_value
 .endsegment
 .const SPEED 4
-.constvar byte TYPED 1
+.constvar byte joy_state $30
 .segment Main
 ";
 
@@ -37,6 +37,7 @@ public class ImmediateVariableTests
     [DataRow("cmp #count", "count", "$22", "cmp")]
     [DataRow("ldx #ptr", "ptr", "$23", "ldx")]
     [DataRow("lda #ptr+1", "ptr", "$23", "lda")]
+    [DataRow("lda #joy_state", "joy_state", "$30", "lda")]
     public async Task ZeroPage_Warns(string line, string name, string address, string opCode)
     {
         var result = await Compile($"    {line}\n    stp");
@@ -60,7 +61,7 @@ public class ImmediateVariableTests
     [DataRow("lda #'c'")]
     [DataRow("lda #<(ram_value+4)")]
     [DataRow("lda #>(ram_value+4)")]
-    [DataRow("lda #TYPED")]
+    [DataRow("lda #<joy_state")]
     public async Task NoWarning(string line)
     {
         var result = await Compile($"    {line}\n    stp");
