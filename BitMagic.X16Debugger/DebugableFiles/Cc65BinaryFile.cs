@@ -434,6 +434,7 @@ internal class Cc65BinaryFile : SourceFileBase, ICompiledBinaryFile
     public Cc65BinaryFile(string name, int baseAddress, int size)
     {
         BaseAddress = baseAddress;
+        CompiledAddress = baseAddress;
         Path = name;
         Name = System.IO.Path.GetFileName(name);
         _parentMap = new ParentSourceMapReference[size];
@@ -459,6 +460,7 @@ internal class Cc65BinaryFile : SourceFileBase, ICompiledBinaryFile
     public IReadOnlyDictionary<int, string> Symbols => _symbols;
 
     public int BaseAddress { get; private set; }
+    public int CompiledAddress { get; private set; }
 
     internal byte[] Data { get; set; } = Array.Empty<byte>();
     IReadOnlyList<byte> IBinaryFile.Data => Data;
