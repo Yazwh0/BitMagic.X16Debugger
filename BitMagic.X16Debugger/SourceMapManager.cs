@@ -126,16 +126,17 @@ internal class SourceMapManager
     /// <param name="source"></param>
     public void ConstructNewSourceMap(IBinaryFile source, bool hasHeader, int debuggerAddress)
     {
-        // todo: remap according to where the file was actually loaded.
-        if (debuggerAddress != source.BaseAddress)
+        // warn against where it was compiled for, not where it was last loaded: that moves with each relocate, so after
+        // one load somewhere else a second there wouldn't warn, and one where it should be would. Not for bank changes.
+        if ((debuggerAddress & 0xffff) != (source.CompiledAddress & 0xffff))
         {
-            if ((debuggerAddress & 0xffff) != (source.BaseAddress & 0xffff)) // dont warn for bank changes, but apply relocate
-            {
-                _logger.LogLine("");
-                _logger.LogLine($"Warning: {source.Name} loaded to a different address than expected. Expected 0x{source.BaseAddress:X6}, Actual 0x{debuggerAddress:X6}");
-            }
-            source.Relocate(debuggerAddress);
+            _logger.LogLine("");
+            _logger.LogLine($"Warning: {source.Name} loaded to a different address than expected. Expected 0x{source.CompiledAddress:X6}, Actual 0x{debuggerAddress:X6}");
         }
+
+        // the debug info goes where it's loaded
+        if (debuggerAddress != source.BaseAddress)
+            source.Relocate(debuggerAddress);
 
         // var debuggerAddress = loadedDebuggerAddress; // AddressFunctions.GetDebuggerAddress(loadedDebuggerAddress, _emulator);
 

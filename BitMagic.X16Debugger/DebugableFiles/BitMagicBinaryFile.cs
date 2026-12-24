@@ -22,6 +22,7 @@ internal class BitMagicBinaryFile : SourceFileBase, ICompiledBinaryFile
     public IReadOnlyList<byte> Data { get; }
     public IReadOnlyList<uint> DebugData { get; }
     public int BaseAddress { get; private set; }
+    public int CompiledAddress { get; private set; }
     public override bool X16File => true;
 
 
@@ -79,6 +80,7 @@ internal class BitMagicBinaryFile : SourceFileBase, ICompiledBinaryFile
         if (segment != null) // error condition?
         {
             BaseAddress = segment.StartAddress;
+            CompiledAddress = BaseAddress;
 
             foreach (var defaultProc in segment.DefaultProcedure.Values)
             {
