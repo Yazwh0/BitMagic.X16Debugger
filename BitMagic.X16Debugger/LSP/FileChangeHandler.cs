@@ -26,6 +26,16 @@ internal class FileChangeHandler(DocumentCache documentCache, ProjectBuilder pro
         languageServer = server;
     }
 
+    private void RefreshSemanticTokens()
+    {
+        var workspace = languageServer?.ClientSettings.Capabilities?.Workspace;
+        if (workspace == null || !workspace.SemanticTokens.IsSupported || workspace.SemanticTokens.Value?.RefreshSupport != true)
+            return;
+
+        // nothing to wait for: the client asks for the tokens again when it's ready
+        _ = languageServer!.SendRequest("workspace/semanticTokens/refresh").ReturningVoid(CancellationToken.None);
+    }
+
     public TextDocumentChangeRegistrationOptions GetRegistrationOptions(TextSynchronizationCapability capability, ClientCapabilities clientCapabilities)
     {
         return new TextDocumentChangeRegistrationOptions
@@ -145,6 +155,9 @@ internal class FileChangeHandler(DocumentCache documentCache, ProjectBuilder pro
         try
         {
             await projectBuilder.Build();
+
+            // the build says what names are, so the colours from semantic tokens may have changed
+            RefreshSemanticTokens();
 
             clientNotificationService.SendNotfication("bitmagic/generatedchange", new GeneratedFileChangesParameters()
             {
