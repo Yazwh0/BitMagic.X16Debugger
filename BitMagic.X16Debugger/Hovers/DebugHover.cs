@@ -101,6 +101,9 @@ internal sealed class DebugHover(ServiceManager serviceManager)
 
             if (name.ExportOf != null)
                 children.Add(Child("export of", name.ExportOf));
+
+            foreach (var field in name.Layout)
+                children.Add(Child("field", field.Replace("`", "")));
         }
         else
         {
@@ -226,8 +229,43 @@ internal sealed class EmulatorHoverRuntime(Emulator emulator) : IHoverRuntime
         if (variable.Array || variable is DebuggerVariable)
             return null;
 
-        var address = variable.Value;
+        if (variable is AsmVariable { VariableDataType: VariableDataType.Struct, StructType: false, Struct: { } definition })
+            return DescribeStruct(definition, variable.Value);
 
+        return DescribeValue(variable.VariableDataType, variable.Value);
+    }
+
+    // A struct's fields now, as the Variables view's one line summary. Null if any is in IO, which isn't read.
+    private string? DescribeStruct(StructDefinition definition, int address)
+    {
+        var parts = new List<string>();
+
+        foreach (var field in definition.Fields)
+        {
+            if (parts.Count == 4)
+            {
+                parts.Add("...");
+                break;
+            }
+
+            string? text = field.VariableDataType switch
+            {
+                VariableDataType.Struct => field.Array ? $"{field.Struct?.Name}[{field.Length}]" : "{...}",
+                _ when field.Array || field.VariableDataType == VariableDataType.FixedStrings => HoverBuilder.FieldTypeName(field),
+                _ => DescribeValue(field.VariableDataType, address + field.Offset)
+            };
+
+            if (text == null)
+                return null;
+
+            parts.Add($"{field.Name}: {text}");
+        }
+
+        return $"{{{string.Join(", ", parts)}}}";
+    }
+
+    private string? DescribeValue(VariableDataType type, int address)
+    {
         int? Read(int size)
         {
             var value = 0;
@@ -240,16 +278,17 @@ internal sealed class EmulatorHoverRuntime(Emulator emulator) : IHoverRuntime
             return value;
         }
 
-        return variable.VariableDataType switch
+        return type switch
         {
             VariableDataType.Byte or VariableDataType.Char => Read(1) is int b ? HoverNumber.Of(b).ToString() : null,
             VariableDataType.Sbyte => Read(1) is int sb ? $"{HoverNumber.Of(sb).Hex} ({(sbyte)sb})" : null,
             VariableDataType.Ushort => Read(2) is int us ? new HoverNumber(us, true).ToString() : null,
             VariableDataType.Short => Read(2) is int s ? $"{new HoverNumber(s, true).Hex} ({(short)s})" : null,
-            VariableDataType.Uint or VariableDataType.Int => Read(4) is int i ? $"${i:X8} ({(variable.VariableDataType == VariableDataType.Int ? i : (uint)i)})" : null,
+            VariableDataType.Uint or VariableDataType.Int => Read(4) is int i ? $"${i:X8} ({(type == VariableDataType.Int ? i : (uint)i)})" : null,
             VariableDataType.Ptr or VariableDataType.BytePtr or VariableDataType.SbytePtr or VariableDataType.CharPtr or
             VariableDataType.ShortPtr or VariableDataType.UshortPtr or VariableDataType.IntPtr or VariableDataType.UintPtr or
-            VariableDataType.LongPtr or VariableDataType.UlongPtr or VariableDataType.StringPtr or VariableDataType.FixedStringsPtr
+            VariableDataType.LongPtr or VariableDataType.UlongPtr or VariableDataType.StringPtr or VariableDataType.FixedStringsPtr or
+            VariableDataType.StructPtr
                 => Read(2) is int p ? $"-> {new HoverNumber(p, true).Hex}" : null,
             _ => null
         };

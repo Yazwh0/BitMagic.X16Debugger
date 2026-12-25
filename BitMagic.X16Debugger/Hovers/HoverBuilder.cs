@@ -56,6 +56,9 @@ public sealed class HoverName
     public string? Note { get; init; }
 
     public string? ExportOf { get; init; }
+
+    /// <summary>For a struct, its fields: name, type and offset.</summary>
+    public List<string> Layout { get; } = new();
 }
 
 /// <summary>An operand or expression: what it works out to, and how.</summary>
@@ -115,6 +118,9 @@ public sealed class HoverResult
 
                 if (Name.ExportOf != null)
                     sb.Append($"  \nExport of `{Name.ExportOf}`");
+
+                foreach (var line in Name.Layout)
+                    sb.Append($"  \n{line}");
             }
         }
 
@@ -216,7 +222,7 @@ public static partial class HoverBuilder
         if (variable.RequiresReval)
             return new HoverName { Name = name, FullName = FullName(variable, owner), Type = type, Message = "Its value isn't known yet." };
 
-        return new HoverName
+        var toReturn = new HoverName
         {
             Name = name,
             FullName = FullName(variable, owner),
@@ -226,6 +232,32 @@ public static partial class HoverBuilder
             Live = context.Runtime?.Describe(variable),
             ExportOf = variable is AsmVariable { AliasOf: not null } alias ? alias.AliasOf : null
         };
+
+        // a struct's own name shows its layout
+        if (variable is AsmVariable { StructType: true, Struct: { } definition })
+            toReturn.Layout.AddRange(StructLayout(definition));
+
+        return toReturn;
+    }
+
+    /// <summary>A struct's fields, one a line: `name` type, +offset.</summary>
+    public static IEnumerable<string> StructLayout(StructDefinition definition) =>
+        definition.Fields.Select(f => $"`{f.Name}` {FieldTypeName(f)}, +{f.Offset}");
+
+    public static string FieldTypeName(StructField field)
+    {
+        var type = field.VariableDataType switch
+        {
+            VariableDataType.Struct => field.Struct?.Name ?? "struct",
+            VariableDataType.StructPtr => $"{field.Struct?.Name ?? "struct"} ptr",
+            VariableDataType.FixedStrings => $"string[{field.Length}]",
+            var other => other.ToString().ToLowerInvariant().Replace("ptr", " ptr")
+        };
+
+        if (field.Array)
+            type += $"[{field.Length}]";
+
+        return type;
     }
 
     private static HoverOperand DescribeOperand(HoverTarget target, Context context)
@@ -387,8 +419,15 @@ public static partial class HoverBuilder
 
     public static string TypeName(IAsmVariable variable)
     {
+        if (variable is AsmVariable { StructType: true, Struct: { } definition })
+            return $"struct, {definition.Size} bytes";
+
+        var structName = (variable as AsmVariable)?.Struct?.Name ?? "struct";
+
         var type = variable.VariableDataType switch
         {
+            VariableDataType.Struct => structName,
+            VariableDataType.StructPtr => $"{structName} ptr",
             VariableDataType.Constant => "constant",
             VariableDataType.ProcStart => "procedure",
             VariableDataType.ProcEnd => "end of a procedure",
@@ -400,6 +439,9 @@ public static partial class HoverBuilder
 
         if (variable is AsmVariable { OperandLabel: true })
             type = $"operand label, {type}";
+
+        if (variable is AsmVariable { StructField: true })
+            type = $"field, {type}";
 
         if (variable.Array)
             type += variable.Length > 0 ? $"[{variable.Length}]" : "[]";

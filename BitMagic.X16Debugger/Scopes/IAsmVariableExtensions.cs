@@ -29,7 +29,7 @@ internal static class IAsmVariableExtensions
             VariableDataType.Short or VariableDataType.Ushort or
             VariableDataType.Int or VariableDataType.Uint or
             VariableDataType.Long or VariableDataType.Ulong or
-            VariableDataType.Ptr;
+            VariableDataType.Ptr or VariableDataType.StructPtr;
 
     // Writes straight into the emulator's live memory (not a MemoryWrapper snapshot, which is a
     // .ToArray() copy). Accepts plain decimal, "0x"/"$"-prefixed hex - whatever VSC's edit box holds.
@@ -51,6 +51,7 @@ internal static class IAsmVariableExtensions
                 return BitConverter.TryWriteBytes(memory.Slice(offset, 2), unchecked((short)parsed));
             case VariableDataType.Ushort:
             case VariableDataType.Ptr:
+            case VariableDataType.StructPtr:
                 return BitConverter.TryWriteBytes(memory.Slice(offset, 2), unchecked((ushort)parsed));
             case VariableDataType.Int:
                 return BitConverter.TryWriteBytes(memory.Slice(offset, 4), unchecked((int)parsed));
@@ -126,6 +127,8 @@ internal static class IAsmVariableExtensions
                 VariableDataType.UlongPtr => () => $"0x{memory[MemoryOffset(variable, index)].Ushort:X4} -> 0x{memory[memory[MemoryOffset(variable, index)].Ushort].Ulong:X16}",
                 VariableDataType.StringPtr => () => $"0x{memory[MemoryOffset(variable, index)].Ushort:X4} -> {memory[memory[MemoryOffset(variable, index)].Ushort].String}",
                 VariableDataType.FixedStringsPtr => () => $"0x{memory[MemoryOffset(variable, index)].Ushort:X4} -> {memory[memory[MemoryOffset(variable, index)].Ushort].FixedString(variable.Length)}",
+                VariableDataType.StructPtr => () => StructPointerText(variable, memory[MemoryOffset(variable, index)].Ushort),
+                VariableDataType.Struct => () => StructSummary((variable as AsmVariable)?.Struct, MemoryOffset(variable, index), memory),
 
                 _ => () => "Unhandled"
             };
@@ -216,6 +219,8 @@ internal static class IAsmVariableExtensions
              VariableDataType.UlongPtr => "ulong ptr",
              VariableDataType.StringPtr => "string ptr",
              VariableDataType.FixedStringsPtr => "string ptr",
+             VariableDataType.Struct => StructName(variable),
+             VariableDataType.StructPtr => $"{StructName(variable)} ptr",
 
              _ => "string"
          };
@@ -247,7 +252,59 @@ internal static class IAsmVariableExtensions
             VariableDataType.UlongPtr => 2,
             VariableDataType.StringPtr => 2,
             VariableDataType.FixedStringsPtr => 2,
+            VariableDataType.StructPtr => 2,
+            VariableDataType.Struct => (variable as AsmVariable)?.Struct?.Size ?? 1,
 
             _ => 1
         };
+
+    private static string StructName(IAsmVariable variable) => (variable as AsmVariable)?.Struct?.Name ?? "struct";
+
+    internal static string StructPointerText(IAsmVariable variable, int target) =>
+        target == 0 ? "null" : $"0x{target:X4} -> {StructName(variable)}";
+
+    // A struct's value on one line: its first few plain fields, as C debuggers show it.
+    internal static string StructSummary(StructDefinition? definition, int address, MemoryWrapper memory)
+    {
+        if (definition == null)
+            return "{...}";
+
+        const int shown = 4;
+        var parts = new List<string>();
+
+        foreach (var field in definition.Fields)
+        {
+            if (parts.Count == shown)
+            {
+                parts.Add("...");
+                break;
+            }
+
+            var fieldVariable = FieldVariable(field, address);
+            var text = field.VariableDataType switch
+            {
+                VariableDataType.Struct => field.Array ? $"{field.Struct?.Name}[{field.Length}]" : "{...}",
+                _ when field.Array => $"{fieldVariable.VariableTypeText()}[{field.Length}]",
+                _ => fieldVariable.ToStringFunction(memory)()
+            };
+
+            parts.Add($"{field.Name}: {text}");
+        }
+
+        return $"{{{string.Join(", ", parts)}}}";
+    }
+
+    /// <summary>
+    /// A variable for one field of a struct at <paramref name="address"/>, so the field is shown, edited and
+    /// expanded like any other variable.
+    /// </summary>
+    internal static AsmVariable FieldVariable(StructField field, int address) => new()
+    {
+        Name = field.Name,
+        Value = address + field.Offset,
+        VariableDataType = field.VariableDataType,
+        Length = field.Length,
+        Array = field.Array,
+        Struct = field.Struct
+    };
 }

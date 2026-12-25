@@ -126,6 +126,9 @@ internal class DebuggerLocalVariables : IScopeMap
         }
         else
         {
+            if (j.VariableDataType is VariableDataType.Struct or VariableDataType.StructPtr)
+                return GetStruct(name, j, memory, emulator, variableManager);
+
             // todo: handle arrays
             if (j.Array)
             {
@@ -154,6 +157,61 @@ internal class DebuggerLocalVariables : IScopeMap
 
         return null;
     }
+
+    // A struct, an array of structs or a pointer to a struct: an item that expands to the fields (or elements), each
+    // made into a variable and shown like any other, so a field that is itself a struct, an array or a pointer
+    // expands in turn.
+    private static IVariableItem GetStruct(string name, IAsmVariable variable, MemoryWrapper memory, Emulator emulator, VariableManager variableManager)
+    {
+        var definition = (variable as AsmVariable)?.Struct;
+        var type = variable.VariableTypeText() + AddressText(variable.Value);
+
+        if (variable.Array)
+        {
+            var arrayName = $"{variable.VariableTypeText()}[{variable.Length}]";
+            return variableManager.Register(new VariableChildren(name, () => arrayName, arrayName + AddressText(variable.Value), () =>
+                Enumerable.Range(0, variable.Length)
+                    .Select(i => GetElement(i.ToString(), variable, variable.MemoryOffset(i), memory, emulator, variableManager))
+                    .ToArray(), true));
+        }
+
+        if (variable.VariableDataType == VariableDataType.StructPtr)
+        {
+            Action<string>? setValue = value => variable.TrySetValue(emulator, value);
+
+            // made again each time it's asked for, the pointer can have moved
+            return variableManager.Register(new VariableChildren(name, () => variable.ToStringFunction(memory)(), type, () =>
+            {
+                var target = memory[variable.Value].Ushort;
+                if (target == 0 || definition == null)
+                    return Array.Empty<IVariableItem>();
+
+                return Fields(definition, target, memory, emulator, variableManager);
+            }, false, setValue));
+        }
+
+        return variableManager.Register(new VariableChildren(name, () => variable.ToStringFunction(memory)(), type, () =>
+            definition == null ? Array.Empty<IVariableItem>() : Fields(definition, variable.Value, memory, emulator, variableManager), true));
+    }
+
+    // one element of an array of structs
+    private static IVariableItem GetElement(string name, IAsmVariable array, int address, MemoryWrapper memory, Emulator emulator, VariableManager variableManager)
+    {
+        var definition = (array as AsmVariable)?.Struct;
+        var type = $"{definition?.Name ?? "struct"}" + AddressText(address);
+
+        return variableManager.Register(new VariableChildren(name, () => IAsmVariableExtensions.StructSummary(definition, address, memory), type, () =>
+            definition == null ? Array.Empty<IVariableItem>() : Fields(definition, address, memory, emulator, variableManager), true));
+    }
+
+    private static IVariableItem[] Fields(StructDefinition definition, int address, MemoryWrapper memory, Emulator emulator, VariableManager variableManager) =>
+        definition.Fields
+            .Select(f => GetVariable(f.Name, IAsmVariableExtensions.FieldVariable(f, address), null!, memory, emulator, variableManager))
+            .Where(i => i != null)
+            .Select(i => i!)
+            .ToArray();
+
+    private static string AddressText(int address) => address < 256 ? $" (${address:X2})" : $" (${address:X4})";
 
     internal static Func<(string Value, ICollection<Variable> Variables)> GetArray(IAsmVariable variable, MemoryWrapper memory)
     {

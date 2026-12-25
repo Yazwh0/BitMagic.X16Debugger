@@ -49,8 +49,10 @@ public sealed class HoverTarget
 public static partial class HoverText
 {
     // directives whose parameters are definitions: [public|private] [type [ptr]] name [=] value
-    private static readonly HashSet<string> _definitions = new(StringComparer.OrdinalIgnoreCase) { "const", "export", "var", "constvar", "padvar" };
+    // (.struct defines a name too: [public|private] name)
+    private static readonly HashSet<string> _definitions = new(StringComparer.OrdinalIgnoreCase) { "const", "export", "var", "constvar", "padvar", "struct" };
     private static readonly HashSet<string> _typed = new(StringComparer.OrdinalIgnoreCase) { "var", "constvar", "padvar" };
+    private static readonly HashSet<string> _builtInTypes = new(StringComparer.OrdinalIgnoreCase) { "byte", "sbyte", "short", "ushort", "int", "uint", "long", "ulong", "string", "proc", "ptr" };
 
     // directives whose parameters are a list of values
     private static readonly HashSet<string> _values = new(StringComparer.OrdinalIgnoreCase) { "byte", "word" };
@@ -243,6 +245,20 @@ public static partial class HoverText
 
                 if (_typed.Contains(keyword))
                 {
+                    // a struct used as the type is a name too, for its layout
+                    var (typeStart, typeEnd) = NameWord(code, wordStart, wordEnd);
+                    if (column >= typeStart && column <= typeEnd && typeEnd > typeStart && !_builtInTypes.Contains(code[typeStart..typeEnd]))
+                    {
+                        return new HoverTarget
+                        {
+                            Kind = HoverLineKind.Directive,
+                            Keyword = keyword,
+                            Name = code[typeStart..typeEnd],
+                            NameStart = typeStart,
+                            NameEnd = typeEnd
+                        };
+                    }
+
                     pos = wordEnd; // the type
                     var (ptrStart, ptrEnd) = Word(code, pos, itemEnd);
                     if (code[ptrStart..ptrEnd] == "ptr")
