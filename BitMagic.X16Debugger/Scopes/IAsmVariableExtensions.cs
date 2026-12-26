@@ -38,7 +38,7 @@ internal static class IAsmVariableExtensions
         if (!variable.SupportsDirectWrite() || !TryParseInteger(text, out var parsed))
             return false;
 
-        var memory = emulator.Memory;
+        var memory = variable is AsmVariable { Vram: true } ? emulator.Vera.Vram : emulator.Memory;
         var offset = MemoryOffset(variable, index);
 
         switch (variable.VariableDataType)
@@ -298,8 +298,9 @@ internal static class IAsmVariableExtensions
     /// A variable for one field of a struct at <paramref name="address"/>, so the field is shown, edited and
     /// expanded like any other variable.
     /// </summary>
-    internal static AsmVariable FieldVariable(StructField field, int address) => new()
+    internal static AsmVariable FieldVariable(StructField field, int address, bool vram = false) => new()
     {
+        Vram = vram,
         Name = field.Name,
         Value = address + field.Offset,
         VariableDataType = field.VariableDataType,

@@ -226,7 +226,8 @@ internal sealed class EmulatorHoverRuntime(Emulator emulator) : IHoverRuntime
 
     public string? Describe(IAsmVariable variable)
     {
-        if (variable.Array || variable is DebuggerVariable)
+        // a .vramvar is in VRAM, which the hover doesn't read
+        if (variable.Array || variable is DebuggerVariable || variable is AsmVariable { Vram: true })
             return null;
 
         if (variable is AsmVariable { VariableDataType: VariableDataType.Struct, StructType: false, Struct: { } definition })

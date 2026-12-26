@@ -113,6 +113,10 @@ internal class DebuggerLocalVariables : IScopeMap
     {
         var j = variable;
 
+        // a .vramvar: its address is in VRAM
+        if (variable is AsmVariable { Vram: true })
+            memory = new MemoryWrapper(() => emulator.Vera.Vram.ToArray());
+
         if (variable.VariableType == VariableType.DebuggerExpression)
         {
             var debugVar = j as DebuggerVariable ?? throw new Exception("Variable claims to be a debugger expression but isnt.");
@@ -186,12 +190,12 @@ internal class DebuggerLocalVariables : IScopeMap
                 if (target == 0 || definition == null)
                     return Array.Empty<IVariableItem>();
 
-                return Fields(definition, target, memory, emulator, variableManager);
+                return Fields(definition, target, memory, emulator, variableManager, IsVram(variable));
             }, false, setValue));
         }
 
         return variableManager.Register(new VariableChildren(name, () => variable.ToStringFunction(memory)(), type, () =>
-            definition == null ? Array.Empty<IVariableItem>() : Fields(definition, variable.Value, memory, emulator, variableManager), true));
+            definition == null ? Array.Empty<IVariableItem>() : Fields(definition, variable.Value, memory, emulator, variableManager, IsVram(variable)), true));
     }
 
     // one element of an array of structs
@@ -201,12 +205,14 @@ internal class DebuggerLocalVariables : IScopeMap
         var type = $"{definition?.Name ?? "struct"}" + AddressText(address);
 
         return variableManager.Register(new VariableChildren(name, () => IAsmVariableExtensions.StructSummary(definition, address, memory), type, () =>
-            definition == null ? Array.Empty<IVariableItem>() : Fields(definition, address, memory, emulator, variableManager), true));
+            definition == null ? Array.Empty<IVariableItem>() : Fields(definition, address, memory, emulator, variableManager, IsVram(array)), true));
     }
 
-    private static IVariableItem[] Fields(StructDefinition definition, int address, MemoryWrapper memory, Emulator emulator, VariableManager variableManager) =>
+    private static bool IsVram(IAsmVariable variable) => variable is AsmVariable { Vram: true };
+
+    private static IVariableItem[] Fields(StructDefinition definition, int address, MemoryWrapper memory, Emulator emulator, VariableManager variableManager, bool vram) =>
         definition.Fields
-            .Select(f => GetVariable(f.Name, IAsmVariableExtensions.FieldVariable(f, address), null!, memory, emulator, variableManager))
+            .Select(f => GetVariable(f.Name, IAsmVariableExtensions.FieldVariable(f, address, vram), null!, memory, emulator, variableManager))
             .Where(i => i != null)
             .Select(i => i!)
             .ToArray();

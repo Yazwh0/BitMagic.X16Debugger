@@ -50,8 +50,8 @@ public static partial class HoverText
 {
     // directives whose parameters are definitions: [public|private] [type [ptr]] name [=] value
     // (.struct defines a name too: [public|private] name)
-    private static readonly HashSet<string> _definitions = new(StringComparer.OrdinalIgnoreCase) { "const", "export", "var", "constvar", "padvar", "struct" };
-    private static readonly HashSet<string> _typed = new(StringComparer.OrdinalIgnoreCase) { "var", "constvar", "padvar" };
+    private static readonly HashSet<string> _definitions = new(StringComparer.OrdinalIgnoreCase) { "const", "export", "var", "constvar", "padvar", "vramvar", "struct" };
+    private static readonly HashSet<string> _typed = new(StringComparer.OrdinalIgnoreCase) { "var", "constvar", "padvar", "vramvar" };
     private static readonly HashSet<string> _builtInTypes = new(StringComparer.OrdinalIgnoreCase) { "byte", "sbyte", "short", "ushort", "int", "uint", "long", "ulong", "string", "proc", "ptr" };
 
     // directives whose parameters are a list of values

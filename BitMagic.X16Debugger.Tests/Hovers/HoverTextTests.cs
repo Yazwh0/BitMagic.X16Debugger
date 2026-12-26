@@ -100,6 +100,7 @@ public class HoverTextTests
     [DataRow(".padvar Sprite ptr ¦current", "current", "current", null)]
     [DataRow(".var Sprite ¦p = 1, 2", "p", "p", "1, 2")]
     [DataRow(".struct ¦Sprite", "Sprite", "Sprite", null)]
+    [DataRow(".vramvar SpriteAttr[128] ¦sprites = $1FC00", "sprites", "sprites", "$1FC00")]
     [DataRow(".struct private ¦Sprite", "Sprite", "Sprite", null)]
     public void Definition(string line, string name, string definedName, string? expression)
     {

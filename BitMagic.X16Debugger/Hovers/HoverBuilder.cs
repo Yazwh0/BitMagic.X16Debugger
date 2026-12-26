@@ -227,8 +227,9 @@ public static partial class HoverBuilder
             Name = name,
             FullName = FullName(variable, owner),
             Type = type,
-            Value = IsAddress(variable) ? HoverNumber.OfAddress(variable.Value) : HoverNumber.Of(variable.Value),
-            Note = IsAddress(variable) ? context.Runtime?.AddressNote(variable.Value) : null,
+            // a VRAM address is 17 bits, so it's written out in full rather than as a CPU address
+            Value = variable is AsmVariable { Vram: true } ? null : IsAddress(variable) ? HoverNumber.OfAddress(variable.Value) : HoverNumber.Of(variable.Value),
+            Note = variable is AsmVariable { Vram: true } ? $"VRAM ${variable.Value:X5}" : IsAddress(variable) ? context.Runtime?.AddressNote(variable.Value) : null,
             Live = context.Runtime?.Describe(variable),
             ExportOf = variable is AsmVariable { AliasOf: not null } alias ? alias.AliasOf : null
         };
@@ -442,6 +443,9 @@ public static partial class HoverBuilder
 
         if (variable is AsmVariable { StructField: true })
             type = $"field, {type}";
+
+        if (variable is AsmVariable { Vram: true })
+            type += ", in VRAM";
 
         if (variable.Array)
             type += variable.Length > 0 ? $"[{variable.Length}]" : "[]";

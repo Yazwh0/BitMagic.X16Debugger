@@ -34,6 +34,8 @@ public class StructVariablesTests
             .padvar Sprite player
             .padvar Point[2] points
             .padvar Sprite ptr current
+            .vramvar Point[2] vpoints = $1FC00
+            .vramvar byte[4] vbytes = $00010
 ";
 
     private Emulator _emulator = null!;
@@ -198,6 +200,42 @@ public class StructVariablesTests
         Assert.IsFalse(Find("player:pos:x").ShowInVariables());
         Assert.IsFalse(Find("Sprite").ShowInVariables());
         Assert.IsTrue(Find("player").ShowInVariables());
+    }
+
+    [TestMethod]
+    public void Vram_StructReadsVram()
+    {
+        _emulator.Vera.Vram[0x1FC03] = 5;   // vpoints[1].y
+        _emulator.Memory[0xFC03] = 9;       // not CPU memory
+
+        var second = Child(Item("vpoints"), "1");
+        Assert.AreEqual("0x05", Child(second, "y").GetVariable().Value);
+    }
+
+    [TestMethod]
+    public void Vram_FieldEditWritesVram()
+    {
+        var second = Child(Item("vpoints"), "1");
+        second.SetVariable(new SetVariableArguments { Name = "x", Value = "7" });
+
+        Assert.AreEqual(7, _emulator.Vera.Vram[0x1FC02]);
+        Assert.AreEqual(0, _emulator.Memory[0xFC02]);
+    }
+
+    [TestMethod]
+    public void Vram_ArrayReadsVram()
+    {
+        _emulator.Vera.Vram[0x12] = 0x42;
+
+        var elements = Elements(Item("vbytes"));
+        Assert.AreEqual("0x42", elements[2].Value);
+    }
+
+    [TestMethod]
+    public void Vram_HoverType()
+    {
+        StringAssert.Contains(HoverBuilder.TypeName(Find("vpoints")), "in VRAM");
+        Assert.IsTrue(Find("vpoints").ShowInVariables());
     }
 
     [TestMethod]
