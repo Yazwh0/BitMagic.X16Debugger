@@ -22,6 +22,18 @@ public static class ProjectBuilderFactory
 
         return ProjectBuildRunner.TryBuild(project, workspaceFolder, serviceManager, Logger, out autobootFile);
     }
+
+    /// <summary>
+    /// Builds the project, as <see cref="TryBuild"/>, and returns what each BitMagic file built to: its compile
+    /// state, the source the template engine made from it, and where each line of that came from. For tools that
+    /// work from a build, eg exporting a library to ca65. Null for a compile or template failure, already logged.
+    /// </summary>
+    public static Hovers.HoverSnapshot? TryBuildUnits(X16DebugProject project, string workspaceFolder, IEmulatorLogger Logger)
+    {
+        var serviceManager = new ServiceManager((o) => new Emulator(), Logger);
+
+        return ProjectBuildRunner.TryBuild(project, workspaceFolder, serviceManager, Logger, out _) ? serviceManager.HoverSnapshot : null;
+    }
 }
 
 internal class ProjectBuilder(ProjectService projectService, ServiceManager serviceManager, IEmulatorLogger Logger)
