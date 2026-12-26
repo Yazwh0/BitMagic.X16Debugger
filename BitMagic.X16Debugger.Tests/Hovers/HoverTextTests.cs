@@ -95,6 +95,13 @@ public class HoverTextTests
     [DataRow(".constvar public ushort score ¦base + 2", "base", "score", "base + 2")]
     [DataRow(".var byte ¦lives 3", "lives", "lives", "3")]
     [DataRow(".padvar private byte ¦tmp", "tmp", "tmp", null)]
+    [DataRow(".padvar Sprite ¦player", "player", "player", null)]
+    [DataRow(".padvar Sprite[8] ¦enemies", "enemies", "enemies", null)]
+    [DataRow(".padvar Sprite ptr ¦current", "current", "current", null)]
+    [DataRow(".var Sprite ¦p = 1, 2", "p", "p", "1, 2")]
+    [DataRow(".struct ¦Sprite", "Sprite", "Sprite", null)]
+    [DataRow(".vramvar SpriteAttr[128] ¦sprites = $1FC00", "sprites", "sprites", "$1FC00")]
+    [DataRow(".struct private ¦Sprite", "Sprite", "Sprite", null)]
     public void Definition(string line, string name, string definedName, string? expression)
     {
         var target = Find(line);
@@ -104,6 +111,29 @@ public class HoverTextTests
         Assert.AreEqual(name, target.Name);
         Assert.AreEqual(definedName, target.DefinedName);
         Assert.AreEqual(expression, target.Expression);
+    }
+
+    [TestMethod]
+    // a struct as the type is a name, for its layout; a built in type isn't
+    [DataRow(".padvar ¦Sprite player", "Sprite")]
+    [DataRow(".padvar Spr¦ite[8] enemies", "Sprite")]
+    [DataRow(".padvar private Sprite¦ ptr current", "Sprite")]
+    [DataRow(".constvar ¦Vera VERA = $9F20", "Vera")]
+    public void StructType(string line, string name)
+    {
+        var target = Find(line);
+
+        Assert.IsNotNull(target);
+        Assert.AreEqual(name, target.Name);
+        Assert.IsNull(target.DefinedName);
+    }
+
+    [TestMethod]
+    public void BuiltInType_IsNotAName()
+    {
+        var target = Find(".padvar by¦te counter");
+
+        Assert.IsTrue(target == null || target.Name == null);
     }
 
     [TestMethod]

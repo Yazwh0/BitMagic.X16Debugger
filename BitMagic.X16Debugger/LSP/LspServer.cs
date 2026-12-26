@@ -48,6 +48,7 @@ public class LspServer(Stream inputStream, Stream outputStream)
                     .WithHandler<PreviewHandler>()
                     .WithHandler<HoverHandler>()
                     .WithHandler<FileChangeHandler>()
+                    .WithHandler<SemanticTokensHandler>()
                     .WithMaximumRequestTimeout(TimeSpan.FromSeconds(30))
                     .OnRequest<PreviewParameters, PreviewResult>("bitmagic/preview", async (request, ct) => await HandlePreviewRequest(request, ct))
                     .ConfigureLogging(logging =>
