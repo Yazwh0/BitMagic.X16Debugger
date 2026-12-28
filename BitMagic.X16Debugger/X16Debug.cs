@@ -425,18 +425,35 @@ public partial class X16Debug : DebugAdapterBase
         }
         else
         {
-            _debugProject = new X16DebugProject();
-            _debugProject.Source = toCompile;
+            _debugProject = new X16DebugProject { SourceOnly = true, Source = toCompile };
         }
 
         var stopOnEntry = stopOnEntryOverride ?? _debugProject.StartStepping;
 
+        // a file on its own says what it's for itself
+        Target target;
+        try
+        {
+            target = _debugProject.GetTarget() ?? Target.Find(File.ReadLines(toCompile));
+        }
+        catch (CompilerException e)
+        {
+            throw new ProtocolException(e.Message);
+        }
+
         // EmulatorOptions
-        var emulatiorOptions = new EmulatorOptions() { HistorySize = _debugProject.HistorySize, WindowScale = _debugProject.WindowScale,
+        var emulatiorOptions = new EmulatorOptions() { Cpu = target.Cpu.Name, HistorySize = _debugProject.HistorySize, WindowScale = _debugProject.WindowScale,
             WindowPosition = _debugProject.WindowPosition == null ? null : (_debugProject.WindowPosition.X, _debugProject.WindowPosition.Y),
             MuteAudio = muteAudioOverride ?? _debugProject.MuteAudio, HotKeys = _debugProject.HotKeys };
         _emulator.Reset();
-        _emulator.SetOptions(emulatiorOptions);
+        try
+        {
+            _emulator.SetOptions(emulatiorOptions);
+        }
+        catch (ArgumentException e)
+        {
+            throw new ProtocolException(e.Message);
+        }
         _emulator.EnableWifi = _debugProject.Wifi;
         _emulator.FxFixed = _debugProject.FxFixed;
         LoadVeraFlash();
@@ -559,14 +576,11 @@ public partial class X16Debug : DebugAdapterBase
                 _debugProject.Source = testSource;
         }
 
-        if (!string.IsNullOrWhiteSpace(_debugProject.Machine) && string.IsNullOrWhiteSpace(_debugProject.Source))
+        // code brings the machine's names with it
+        if (string.IsNullOrWhiteSpace(_debugProject.Source))
         {
-            _machine = MachineFactory.GetMachine(_debugProject!.Machine) ?? throw new Exception($"Machine not returned for {_debugProject!.Machine}");
-
-            if (_machine != null)
-            {
-                _serviceManager.SourceMapManager.AddSymbolsFromMachine(_machine);
-            }
+            _machine = target.Machine;
+            _serviceManager.SourceMapManager.AddSymbolsFromMachine(_machine);
         }
 
         if (emulatorExists)
@@ -1034,6 +1048,13 @@ public partial class X16Debug : DebugAdapterBase
 
     #region Breakpoints
 
+    // a program can be there and not be meant for this machine, so it's only worth saying once it's loaded
+    private void WarnIfWrongCpu(DebugWrapper file)
+    {
+        if (file.CompileState?.WhyNotOn(_emulator.GetCpuDefinition()) is { } reason)
+            Logger.LogError($"WARNING: '{file.Path}' won't run: {reason}.");
+    }
+
     protected override SetBreakpointsResponse HandleSetBreakpointsRequest(SetBreakpointsArguments arguments)
     {
         RequireNotAttachOnly("setBreakpoints");
@@ -1128,7 +1149,7 @@ public partial class X16Debug : DebugAdapterBase
         RequireNotAttachOnly("next");
         if (ModeStep(DebugModeStep.Over))
             return new NextResponse();
-        if (_emulator.Memory[_emulator.Pc] == 0x20)
+        if (_emulator.GetFlowAt(_emulator.Pc) == InstructionFlow.Call)
         {
             _emulator.StackBreakpoints[_emulator.StackPointer - 0x100] = 0x01;
 
@@ -1138,7 +1159,7 @@ public partial class X16Debug : DebugAdapterBase
                 _runEvent.Set();
             }
         }
-        else // if its not a jsr, just step
+        else // if its not a call, just step
         {
             _emulator.Stepping = true;
             lock (SyncObject)
@@ -1888,6 +1909,7 @@ public partial class X16Debug : DebugAdapterBase
 
                     var breakpoints = debugableFile.FileLoaded(_emulator, actualAddress, _fileState.SecondaryAddress < 2, _serviceManager.SourceMapManager, _serviceManager.DebugableFileManager);
                     Logger.LogLine("Done");
+                    WarnIfWrongCpu(debugableFile);
 
                     foreach (var breakpoint in breakpoints)
                     {
@@ -2057,6 +2079,7 @@ public partial class X16Debug : DebugAdapterBase
 
                 var breakpoints = debugableFile.FileLoaded(_emulator, actualAddress, hasHeader, _serviceManager.SourceMapManager, _serviceManager.DebugableFileManager);
                 Logger.LogLine("Done");
+                WarnIfWrongCpu(debugableFile);
 
                 foreach (var breakpoint in breakpoints)
                 {

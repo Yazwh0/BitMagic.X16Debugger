@@ -1,5 +1,6 @@
 ﻿using BitMagic.Common.Address;
 using BitMagic.Decompiler;
+using BitMagic.X16Debugger.Extensions;
 using BitMagic.X16Emulator;
 using Microsoft.VisualStudio.Shared.VSCodeDebugProtocol.Messages;
 
@@ -131,7 +132,7 @@ internal class DisassemblerManager
 
             var bank = decompileReturn.RomBank;
             var data = _emulator.RomBank.Slice(bank * 0x4000, 0x4000).ToArray();
-            var result = new Decompiler.Decompiler().Decompile(data, 0xc000, 0xffff, bank, _sourceMapManager.Symbols);
+            var result = new Decompiler.Decompiler(_emulator.GetCpuDefinition()).Decompile(data, 0xc000, 0xffff, bank, _sourceMapManager.Symbols);
 
             decompileReturn.Items = result.Items;
             decompileReturn.LastAddress = result.LastAddress;
@@ -241,7 +242,7 @@ internal class DisassemblerManager
         decompileReturn.SetGenerate(() =>
         {
             var item = decompileReturn;
-            var decompiler = new Decompiler.Decompiler();
+            var decompiler = new Decompiler.Decompiler(_emulator.GetCpuDefinition());
             var data = _emulator.RamBank.Slice(ramBank * 0x2000, 0x2000);
             var result = decompiler.Decompile(data, 0xa000, 0xbfff, ramBank, _sourceMapManager.Symbols, null);
             item.Items = result.Items;
@@ -285,7 +286,7 @@ internal class DisassemblerManager
         decompileReturn.SetGenerate(() =>
         {
             var item = decompileReturn;
-            var decompiler = new Decompiler.Decompiler();
+            var decompiler = new Decompiler.Decompiler(_emulator.GetCpuDefinition());
 
             // decompile from 0x200 onwards
             var data = _emulator.Memory.Slice(0x200, 0xa000);

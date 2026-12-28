@@ -183,7 +183,7 @@ static class Program
                 }
                 else
                 {
-                    debugProject = new X16DebugProject { Source = options.BuildTarget, BasePath = options.BuildFolder };
+                    debugProject = new X16DebugProject { SourceOnly = true, Source = options.BuildTarget, BasePath = options.BuildFolder };
                 }
 
                 if (!string.IsNullOrWhiteSpace(options.OutputFolder))

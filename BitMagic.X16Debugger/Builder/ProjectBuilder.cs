@@ -60,7 +60,7 @@ internal class ProjectBuilder(ProjectService projectService, ServiceManager serv
             {
                 if (i is BitmagicInputFile bitmagicFile)
                 {
-                    var (result, state) = await serviceManager.BitmagicBuilder.Build(bitmagicFile.Filename, project.BasePath, project.CompileOptions, bitmagicFile.OutputFilename, names);
+                    var (result, state) = await serviceManager.BitmagicBuilder.Build(bitmagicFile.Filename, project.BasePath, project.CompileOptions, project.GetTarget(bitmagicFile), bitmagicFile.OutputFilename, names);
                     hoverUnits.Add(HoverUnitFor(bitmagicFile.Filename, project.BasePath, state));
 
                     if (result != null)
@@ -88,7 +88,7 @@ internal class ProjectBuilder(ProjectService projectService, ServiceManager serv
 
         if (!string.IsNullOrWhiteSpace(project.Source))
         {
-            var (result, state) = await serviceManager.BitmagicBuilder.Build(project.Source, project.BasePath, project.CompileOptions, names: names);
+            var (result, state) = await serviceManager.BitmagicBuilder.Build(project.Source, project.BasePath, project.CompileOptions, project.GetTarget(), names: names);
             hoverUnits.Add(HoverUnitFor(project.Source, project.BasePath, state));
 
             if (result != null)

@@ -171,6 +171,32 @@ public class VariableManagerCpuScopeTests
         Assert.AreEqual((byte)0x07, _emulator.Memory[1]);
     }
 
+    // they come from the emulator's CPU, so this is what the 65C02 has
+    [TestMethod]
+    public void RegistersAndFlags_AreTheCpus()
+    {
+        _emulator.A = 0x12;
+        _emulator.Pc = 0x810;
+        _emulator.StackPointer = 0x1fd;
+        _emulator.Negative = true;
+        _emulator.Carry = true;
+
+        var names = _scopeManager.GetScope("CPU", false).Variables.Select(i => i.Name).Take(6).ToArray();
+        CollectionAssert.AreEqual(new[] { "Flags", "A", "X", "Y", "PC", "SP" }, names);
+
+        Assert.AreEqual("0x12", GetCpuVariable("A").GetVariable().Value);
+        Assert.AreEqual("0x0810", GetCpuVariable("PC").GetVariable().Value);
+        Assert.AreEqual("0x1FD", GetCpuVariable("SP").GetVariable().Value);
+
+        // expressions use them as the type they are
+        Assert.IsInstanceOfType(GetCpuVariable("A").GetExpressionValue!(), typeof(byte));
+        Assert.IsInstanceOfType(GetCpuVariable("PC").GetExpressionValue!(), typeof(ushort));
+
+        var flags = (VariableChildren)_scopeManager.GetScope("CPU", false).Variables.First();
+        Assert.AreEqual("[N      C]", flags.GetVariable().Value);
+        CollectionAssert.AreEqual(new[] { "Negative", "Overflow", "Break", "Decimal", "Interupt", "Zero", "Carry" }, flags.Children.Select(i => i.Name).ToArray());
+    }
+
     [TestMethod]
     public void RomBankAct_HasNoSetter_StaysReadOnly()
     {

@@ -2,9 +2,9 @@
 using BitMagic.Common.Address;
 using BitMagic.Decompiler;
 using BitMagic.X16Debugger.DebugableFiles;
+using BitMagic.X16Debugger.Extensions;
 using BitMagic.X16Emulator;
 using Microsoft.VisualStudio.Shared.VSCodeDebugProtocol.Messages;
-using System.Text;
 
 namespace BitMagic.X16Debugger.CustomMessage;
 
@@ -44,6 +44,7 @@ internal static class HistoryRequestHandler
     {
         var toReturn = new HistoryRequestResponse();
 
+        var cpu = emulator.GetCpuDefinition();
         var history = emulator.History;
         var idx = getAll ? (int)(emulator.HistoryPosition - 1) : (int)(emulator.HistoryPosition - 1) - (arguments.Index * _pageSize);
         idx = idx & (emulator.Options.HistorySize - 1);
@@ -53,7 +54,7 @@ internal static class HistoryRequestHandler
             if (history[idx].SP == 0 && history[idx].OpCode == 0 && history[idx].PC == 0)
                 continue;
 
-            var opCodeDef = OpCodes.GetOpcode(history[idx].OpCode);
+            var opCodeDef = cpu.GetInstruction([history[idx].OpCode, (byte)history[idx].Params, (byte)(history[idx].Params >> 8)]) ?? new CpuInstruction([history[idx].OpCode], "???", AccessMode.Implied);
             var opCode = "";
             var debuggerAddress = AddressFunctions.GetDebuggerAddress(history[idx].PC, history[idx].RamBank, history[idx].RomBank);
             IAsmVariable? variable = null;
@@ -84,28 +85,28 @@ internal static class HistoryRequestHandler
 
             var proc = variable != null ? variable.Name : sourceMapManager.GetSymbol(debuggerAddress);
 
-            var raw = Addressing.GetModeText(opCodeDef.AddressMode, history[idx].Params, history[idx].PC);
+            var raw = opCodeDef.Mode.Text(history[idx].Params, history[idx].PC, opCodeDef.OpCode.Count);
 
-            if (opCodeDef.AddressMode == Addressing.AddressMode.Immediate || opCodeDef.AddressMode == Addressing.AddressMode.Implied || opCodeDef.AddressMode == Addressing.AddressMode.Accumulator || opCodeDef.AddressMode == Addressing.AddressMode.ZeroPageRelative)
+            if (!opCodeDef.Mode.HasAddress || opCodeDef.Mode.Parameters.Count != 1)
             {
-                opCode = $"{opCodeDef.OpCode.ToLower()} {raw}";
+                opCode = $"{opCodeDef.Code.ToLower()} {raw}";
             }
             else
             {
                 debuggerAddress = AddressFunctions.GetDebuggerAddress(history[idx].Params, history[idx].RamBank, history[idx].RomBank);
 
-                var actValue = Addressing.GetModeValue(opCodeDef.AddressMode, debuggerAddress, history[idx].PC);
+                var actValue = opCodeDef.Mode.Values(debuggerAddress, history[idx].PC, opCodeDef.OpCode.Count)[0];
 
                 string valueName = "";
                 if (instruction != null && instruction.Scope.Variables.TryGetValue(debuggerAddress, instruction.Source, out variable))
-                    valueName = variable?.Name ?? sourceMapManager.GetSymbol(actValue.Value);
+                    valueName = variable?.Name ?? sourceMapManager.GetSymbol(actValue);
                 else
-                    valueName = sourceMapManager.GetSymbol(actValue.Value);
+                    valueName = sourceMapManager.GetSymbol(actValue);
 
                 if (string.IsNullOrEmpty(valueName))
-                    opCode = $"{opCodeDef.OpCode.ToLower()} {raw}";
+                    opCode = $"{opCodeDef.Code.ToLower()} {raw}";
                 else
-                    opCode = $"{opCodeDef.OpCode.ToLower()} {Addressing.GetModeText(opCodeDef.AddressMode, valueName, history[idx].PC)}";
+                    opCode = $"{opCodeDef.Code.ToLower()} {opCodeDef.Mode.Text(valueName)}";
             }
 
             toReturn.HistoryItems.Add(new HistoryItem(
@@ -119,7 +120,7 @@ internal static class HistoryRequestHandler
                 history[idx].X,
                 history[idx].Y,
                 history[idx].SP,
-                Flags(history[idx].Flags),
+                emulator.Cpu.FlagsText(history[idx].Flags),
                 sourceFilename,
                 lineNumber,
                 history[idx].Clock));
@@ -134,67 +135,6 @@ internal static class HistoryRequestHandler
         toReturn.Index = arguments.Index;
 
         return toReturn;
-    }
-
-    public static string Flags(byte flags)
-    {
-        var sb = new StringBuilder();
-
-        sb.Append("[");
-
-        if ((flags & (byte)CpuFlags.Negative) > 0)
-            sb.Append("N");
-        else
-            sb.Append(" ");
-
-        if ((flags & (byte)CpuFlags.Overflow) > 0)
-            sb.Append("V");
-        else
-            sb.Append(" ");
-
-        sb.Append(" "); // unused
-        if ((flags & (byte)CpuFlags.Break) > 0)
-            sb.Append("B");
-        else
-            sb.Append(" ");
-
-        if ((flags & (byte)CpuFlags.Decimal) > 0)
-            sb.Append("D");
-        else
-            sb.Append(" ");
-
-        if ((flags & (byte)CpuFlags.InterruptDisable) > 0)
-            sb.Append("I");
-        else
-            sb.Append(" ");
-
-        if ((flags & (byte)CpuFlags.Zero) > 0)
-            sb.Append("Z");
-        else
-            sb.Append(" ");
-
-        if ((flags & (byte)CpuFlags.Carry) > 0)
-            sb.Append("C");
-        else
-            sb.Append(" ");
-
-        sb.Append("]");
-
-        return sb.ToString();
-    }
-
-    [Flags]
-    public enum CpuFlags : byte
-    {
-        None = 0,
-        Carry = 1,
-        Zero = 2,
-        InterruptDisable = 4,
-        Decimal = 8,
-        Break = 16,
-        Unused = 32,
-        Overflow = 64,
-        Negative = 128
     }
 }
 

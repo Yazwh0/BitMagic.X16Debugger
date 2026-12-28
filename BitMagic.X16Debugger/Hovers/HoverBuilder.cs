@@ -263,29 +263,25 @@ public static partial class HoverBuilder
 
     private static HoverOperand DescribeOperand(HoverTarget target, Context context)
     {
-        if (context.Output is not Line line || line.Data.Length < 2)
+        if (context.Output is not Line { Operand: { } operand } line || line.AccessMode.Bytes == 0)
         {
             // not compiled, so work it out as the compiler would
             return DescribeExpression(target.Expression!, context, target.Operand);
         }
 
-        var operand = 0;
-        for (var i = 1; i < line.Data.Length; i++)
-            operand |= line.Data[i] << (8 * (i - 1));
-
         var mode = line.AccessMode;
         var result = new HoverOperand { Text = target.Operand! };
 
-        if (mode == AccessMode.Relative)
+        if (mode.Parameters is [{ Kind: ParameterKind.Relative }])
         {
-            var offset = (sbyte)line.Data[1];
-            result.Value = new HoverNumber(line.Address + line.Data.Length + offset, true, true);
-            result.Mode = $"a branch of {offset}";
+            var destination = mode.Values(operand, line.Address, line.Instruction.OpCode.Count)[0];
+            result.Value = new HoverNumber(destination, true, true);
+            result.Mode = $"a branch of {destination - line.Address - line.Data.Length}";
         }
         else
         {
-            result.Value = new HoverNumber(operand, line.Data.Length > 2, mode != AccessMode.Immediate);
-            result.Mode = ModeName(mode);
+            result.Value = new HoverNumber(operand, line.Data.Length - line.Instruction.OpCode.Count > 1, !mode.IsImmediate);
+            result.Mode = mode.Name;
         }
 
         Breakdown(result, target.Expression!, context);
@@ -350,32 +346,33 @@ public static partial class HoverBuilder
     // where an indexed or indirect operand ends up, when the registers are known
     private static void Effective(HoverOperand result, AccessMode mode, int operand, IHoverRuntime? runtime)
     {
-        if (runtime == null)
+        if (runtime == null || mode.Parameters is not [{ Kind: ParameterKind.Address } parameter])
             return;
 
-        int? address = mode switch
+        // null if it needs a register that isn't one of these
+        int? Add(int address, string? register) => register switch
         {
-            AccessMode.ZeroPageX => (operand + runtime.X) & 0xff,
-            AccessMode.ZeroPageY => (operand + runtime.Y) & 0xff,
-            AccessMode.AbsoluteX => (operand + runtime.X) & 0xffff,
-            AccessMode.AbsoluteY => (operand + runtime.Y) & 0xffff,
-            AccessMode.ZeroPage or AccessMode.Absolute => operand,
-            AccessMode.ZeroPageIndirect => Pointer(runtime, operand & 0xff),
-            AccessMode.IndirectX => Pointer(runtime, (operand + runtime.X) & 0xff),
-            AccessMode.IndirectY => Pointer(runtime, operand & 0xff) is int p ? (p + runtime.Y) & 0xffff : null,
+            null => address,
+            "x" => address + runtime.X,
+            "y" => address + runtime.Y,
             _ => null
         };
 
-        if (mode is AccessMode.ZeroPageX or AccessMode.AbsoluteX or AccessMode.IndirectX)
-            result.Effective.Add(("X", HoverNumber.Of(runtime.X).ToString()));
-        else if (mode is AccessMode.ZeroPageY or AccessMode.AbsoluteY or AccessMode.IndirectY)
-            result.Effective.Add(("Y", HoverNumber.Of(runtime.Y).ToString()));
-
-        if (mode is AccessMode.ZeroPageIndirect or AccessMode.IndirectX or AccessMode.IndirectY)
+        if ((mode.Index ?? mode.PointerIndex) is "x" or "y")
         {
-            var pointer = mode == AccessMode.IndirectX ? (operand + runtime.X) & 0xff : operand & 0xff;
-            var held = Pointer(runtime, pointer);
-            result.Effective.Add(("pointer", held is int h ? $"{new HoverNumber(h, true).Hex} at {new HoverNumber(pointer, false).Hex}" : "can't be read"));
+            var register = (mode.Index ?? mode.PointerIndex)!;
+            result.Effective.Add((register.ToUpperInvariant(), HoverNumber.Of(register == "x" ? runtime.X : runtime.Y).ToString()));
+        }
+
+        // it stays in the page if it's a zero page one
+        var mask = parameter.Bytes == 1 ? 0xff : 0xffff;
+        var address = Add(operand, mode.Index) & mask;
+
+        if (mode.IsPointer && address is int pointer)
+        {
+            int? held = runtime.Peek(pointer) is byte lo && runtime.Peek((pointer + 1) & mask) is byte hi ? lo | (hi << 8) : null;
+            result.Effective.Add(("pointer", held is int h ? $"{new HoverNumber(h, true).Hex} at {new HoverNumber(pointer, pointer > 0xff).Hex}" : "can't be read"));
+            address = held is int start ? Add(start, mode.PointerIndex) & 0xffff : null;
         }
 
         if (address is not int target)
@@ -388,9 +385,6 @@ public static partial class HoverBuilder
         if (runtime.Peek(target) is byte value)
             result.Effective.Add(("value", HoverNumber.Of(value).ToString()));
     }
-
-    private static int? Pointer(IHoverRuntime runtime, int zp) =>
-        runtime.Peek(zp) is byte lo && runtime.Peek((zp + 1) & 0xff) is byte hi ? lo | (hi << 8) : null;
 
     private static bool Lookup(string name, Context context, out IAsmVariable variable, out CompilerVariables? owner)
     {
@@ -452,22 +446,4 @@ public static partial class HoverBuilder
 
         return type;
     }
-
-    private static string ModeName(AccessMode mode) => mode switch
-    {
-        AccessMode.Immediate => "immediate",
-        AccessMode.ZeroPage => "zero page",
-        AccessMode.ZeroPageX => "zero page,X",
-        AccessMode.ZeroPageY => "zero page,Y",
-        AccessMode.Absolute => "absolute",
-        AccessMode.AbsoluteX => "absolute,X",
-        AccessMode.AbsoluteY => "absolute,Y",
-        AccessMode.Indirect => "indirect",
-        AccessMode.IndirectX => "(zero page,X)",
-        AccessMode.IndirectY => "(zero page),Y",
-        AccessMode.IndAbsoluteX => "(absolute,X)",
-        AccessMode.ZeroPageIndirect => "(zero page)",
-        AccessMode.ZerpPageRel => "zero page, relative",
-        var other => other.ToString().ToLowerInvariant()
-    };
 }

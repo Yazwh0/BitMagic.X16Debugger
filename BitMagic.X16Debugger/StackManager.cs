@@ -105,12 +105,12 @@ internal class StackManager
 
         StackItem top;
 
-        if (_emulator.CpuWaiting && _emulator.Memory[previousPc] == 0xcb)
+        if (_emulator.CpuWaiting && _emulator.GetFlowAt(previousPc) == InstructionFlow.Wait)
         {
             // while waiting on a WAI the Pc has already moved past it, so show the WAI as that's where the cpu is
             top = new StackItem("> WAI: ", previousPc, ramBank, romBank, stackPointer, false);
         }
-        else if (StopReason == Emulator.EmulatorResult.DebugOpCode && _emulator.Memory[previousPc] == 0xdb)
+        else if (StopReason == Emulator.EmulatorResult.DebugOpCode && _emulator.GetFlowAt(previousPc) == InstructionFlow.Stop)
         {
             // the Pc has moved past the STP, show the STP itself
             top = new StackItem("> STP: ", previousPc, ramBank, romBank, stackPointer, false);
@@ -132,7 +132,7 @@ internal class StackManager
 
     private IEnumerable<StackItem> GenerateFrames()
     {
-        // walk down the stack looking for JSR, interrupts, breaks and nmi
+        // walk down the stack looking for calls, interrupts, breaks and nmi
         var sp = _emulator.StackPointer & 0xff;
         sp++;
         uint prev = 0;
@@ -159,10 +159,12 @@ internal class StackManager
 
             var (opCode, address, ramBank, romBank) = GetOpCode(stackInfo);
 
-            if (opCode != 0x20 && opCode != 0x00)
+            var flow = _emulator.GetFlow(opCode);
+
+            if (flow is not (InstructionFlow.Call or InstructionFlow.SoftwareInterrupt))
                 continue;
 
-            yield return new StackItem(opCode == 0x00 ? BrkPrefix : "", address, ramBank, romBank, sp - 1, true);
+            yield return new StackItem(flow == InstructionFlow.SoftwareInterrupt ? BrkPrefix : "", address, ramBank, romBank, sp - 1, true);
         }
     }
 
