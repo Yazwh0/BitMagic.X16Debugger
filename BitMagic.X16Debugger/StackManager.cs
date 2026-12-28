@@ -48,7 +48,8 @@ internal class StackManager
 
     private void GenerateStackVariables()
     {
-        var count = 0x1ff - _emulator.StackPointer;
+        var first = _emulator.Cpu.StackSlot(0) + 1;
+        var count = _emulator.Cpu.StackEnd - first;
 
         if (count == 0)
         {
@@ -64,7 +65,7 @@ internal class StackManager
 
         _data.Clear();
 
-        var stack = _emulator.Memory.Slice(_emulator.StackPointer + 1, 0x1ff - _emulator.StackPointer);
+        var stack = _emulator.Memory.Slice(_emulator.Cpu.StackStart + first, count);
 
         for (var i = 0; i < stack.Length; i++)
             _data.Add(new Variable()
@@ -101,7 +102,7 @@ internal class StackManager
         var previousPc = (_emulator.Pc - 1) & 0xffff;
         var ramBank = _emulator.Memory[0x00];
         var romBank = _emulator.Memory[0x01];
-        var stackPointer = (_emulator.StackPointer + 1) & 0xff;
+        var stackPointer = _emulator.Cpu.StackSlot(1);
 
         StackItem top;
 
@@ -133,10 +134,10 @@ internal class StackManager
     private IEnumerable<StackItem> GenerateFrames()
     {
         // walk down the stack looking for calls, interrupts, breaks and nmi
-        var sp = _emulator.StackPointer & 0xff;
-        sp++;
+        var sp = _emulator.Cpu.StackSlot(0) + 1;
+        var end = _emulator.Cpu.StackEnd;
         uint prev = 0;
-        while (sp < 0x100)
+        while (sp < end)
         {
             var stackInfo = _emulator.StackInfo[sp];
             sp++;
@@ -148,7 +149,7 @@ internal class StackManager
 
             if (stackInfo == _interrupt || stackInfo == _nmi)
             {
-                var returnAddress = _emulator.Memory[0x100 + sp] + (_emulator.Memory[0x100 + sp + 1] << 8) - 2;
+                var returnAddress = StackWord(sp) - 2;
                 var bankInfo = _emulator.StackInfo[sp] >> 16;
                 var iramBank = bankInfo & 0xff;
                 var iromBank = (bankInfo & 0xff00) >> 8;
@@ -201,12 +202,18 @@ internal class StackManager
         return null;
     }
 
+    private int StackWord(int slot)
+    {
+        var address = _emulator.Cpu.StackStart + slot;
+        return _emulator.Memory[address & 0xffff] + (_emulator.Memory[(address + 1) & 0xffff] << 8);
+    }
+
     private StackFrameState GenerateFrame(StackItem parameters)
     {
         var (prefix, address, ramBank, romBank, stackPointer, checkReturnAddress) = parameters;
 
         // return address is adjusted here to give the location of the jsr. need to +3 for the correct return address.
-        var returnAddress = _emulator.Memory[0x100 + stackPointer] + (_emulator.Memory[0x100 + stackPointer + 1] << 8) - 2;
+        var returnAddress = StackWord(stackPointer) - 2;
         var addressString = AddressFunctions.GetDebuggerAddressDisplayString(address, ramBank, romBank);
 
         if (checkReturnAddress && stackPointer != -1 && (address & 0xffff) != returnAddress)

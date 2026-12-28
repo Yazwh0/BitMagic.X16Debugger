@@ -56,6 +56,22 @@ public class VariableManagerCpuScopeTests
         Assert.IsFalse(a.GetVariable().PresentationHint!.Attributes.GetValueOrDefault().HasFlag(VariablePresentationHint.AttributesValue.ReadOnly));
     }
 
+    // a project's CPU is only known when it's launched, after the variables are made
+    [TestMethod]
+    public void ChangingTheCpu_ChangesTheRegisters()
+    {
+        _emulator.SetOptions(new EmulatorOptions { Cpu = "WDC65c816" });
+        _variableManager.SetupCpuVariables();
+
+        _emulator.Cpu.A = 0x1234;
+        ((Cpu65816)_emulator.Cpu).D = 0x5678;
+
+        Assert.AreEqual("0x1234", GetCpuVariable("A").GetVariable().Value);
+        Assert.AreEqual("0x5678", GetCpuVariable("D").GetVariable().Value);
+        Assert.IsNotNull(GetFlagVariable("Memory8Bit"));
+        Assert.AreEqual(1, _scopeManager.GetScope("CPU", false).Variables.Count(i => i.Name == "A"));
+    }
+
     [TestMethod]
     public void A_SetVariable_FromDecimalText_WritesEmulatorRegister()
     {

@@ -454,6 +454,7 @@ public partial class X16Debug : DebugAdapterBase
         {
             throw new ProtocolException(e.Message);
         }
+        _serviceManager.VariableManager.SetupCpuVariables(); // it can be a different CPU now
         _emulator.EnableWifi = _debugProject.Wifi;
         _emulator.FxFixed = _debugProject.FxFixed;
         LoadVeraFlash();
@@ -1151,7 +1152,7 @@ public partial class X16Debug : DebugAdapterBase
             return new NextResponse();
         if (_emulator.GetFlowAt(_emulator.Pc) == InstructionFlow.Call)
         {
-            _emulator.StackBreakpoints[_emulator.StackPointer - 0x100] = 0x01;
+            _emulator.StackBreakpoints[_emulator.Cpu.StackSlot(0)] = 0x01;
 
             _emulator.Stepping = false;
             lock (SyncObject)

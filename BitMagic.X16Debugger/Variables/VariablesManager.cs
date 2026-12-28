@@ -195,9 +195,13 @@ internal class VariableManager
             )));
     }
 
-    public void SetupVariables()
+    /// <summary>
+    /// Makes the CPU scope, for whichever CPU the emulator has. Has to be done again if that's changed.
+    /// </summary>
+    public void SetupCpuVariables()
     {
         var scope = GetNewScope("CPU");
+        scope.Clear();
 
         scope.AddVariable(
             Register(
@@ -247,8 +251,13 @@ internal class VariableManager
                 new VariableMap("Uart Thre Int", "bool", () => (_emulator.State.Interrupt_Hit & (uint)InterruptSource.UartThre) != 0),
                 new VariableMap("Uart Thre Msk", "bool", () => (_emulator.State.Interrupt_Mask & (uint)InterruptSource.UartThre) != 0),
         })));
+    }
 
-        scope = GetNewScope("VERA");
+    public void SetupVariables()
+    {
+        SetupCpuVariables();
+
+        var scope = GetNewScope("VERA");
 
         scope.AddVariable(
             Register(

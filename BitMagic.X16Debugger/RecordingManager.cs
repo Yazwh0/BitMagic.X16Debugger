@@ -147,7 +147,7 @@ internal sealed class RecordingManager
     {
         Start(emulator, path);
 
-        var slot = (emulator.StackPointer + 2) & 0xff;
+        var slot = emulator.Cpu.StackSlot(2);
         lock (_lock)
             _callSlot = slot;
 
@@ -162,7 +162,7 @@ internal sealed class RecordingManager
     {
         lock (_lock)
         {
-            if (_callSlot == null || _callSlot != (emulator.StackPointer & 0xff))
+            if (_callSlot == null || _callSlot != emulator.Cpu.StackSlot(0))
                 return;
         }
 

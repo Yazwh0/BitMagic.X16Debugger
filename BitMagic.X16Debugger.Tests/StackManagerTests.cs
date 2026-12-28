@@ -57,6 +57,40 @@ public class StackManagerTests
         Assert.AreEqual(1, frames.Count, "The BRK's own frame from the stack shouldn't be repeated.");
     }
 
+    // The 65816's stack can be anywhere. This moves it, then calls something which stops.
+    [TestMethod]
+    [DataRow(0x01f0, 0x1f0 - 2, 17)]
+    [DataRow(0x5000, 0x5000 - 2, 0x100)]
+    public void Jsr_WithTheStackMoved(int stack, int stackPointer, int entries)
+    {
+        var serviceManager = new ServiceManager(_ => new Emulator(new EmulatorOptions { Cpu = "WDC65c816" }), new FakeEmulatorLogger());
+        var emulator = serviceManager.Emulator;
+
+        byte[] code = [
+            0x18, 0xfb,                                     // clc, xce
+            0xc2, 0x30,                                     // rep #$30
+            0xa9, (byte)stack, (byte)(stack >> 8), 0x1b,    // lda #stack, tcs
+            0x20, 0x00, 0x09];                              // jsr $0900
+        code.CopyTo(emulator.Memory[Start..]);
+        emulator.Memory[0x900] = 0xdb;
+        emulator.Pc = Start;
+
+        Assert.AreEqual(Emulator.EmulatorResult.DebugOpCode, emulator.Emulate());
+        Assert.AreEqual((uint)stackPointer, emulator.Cpu.StackPointer);
+
+        serviceManager.StackManager.StopReason = Emulator.EmulatorResult.DebugOpCode;
+        serviceManager.StackManager.GenerateCallStack();
+        serviceManager.StackManager.Invalidate();
+
+        var frames = serviceManager.StackManager.CallStack.Select(i => i.StackFrame.InstructionPointerReference).ToList();
+        CollectionAssert.AreEqual(new[] { Reference(0x900), Reference(Start + 8) }, frames);
+        Assert.AreEqual(entries, serviceManager.StackManager.GetStack().Variables.Count);
+
+        // where a step out stops
+        Assert.IsNotNull(serviceManager.StackManager.SetBreakpointOnCaller());
+        Assert.AreEqual(1, emulator.StackBreakpoints[stack]);
+    }
+
     // A JSR in banked RAM should be on the call stack. The CPU copies it into bank 2 and runs it. The JSR goes to $0900,
     // which either stops straight away, so bank 2 is still current (the core copies it back to RamBank when it stops),
     // or switches to bank 3 first.
