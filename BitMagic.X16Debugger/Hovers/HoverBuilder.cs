@@ -61,6 +61,9 @@ public sealed class HoverName
 
     public string? ExportOf { get; init; }
 
+    /// <summary>For a procedure, how the CPU has to be set to call it, and how it returns.</summary>
+    public string? Settings { get; init; }
+
     /// <summary>For a struct, its fields: name, type and offset.</summary>
     public List<string> Layout { get; } = new();
 }
@@ -87,8 +90,18 @@ public sealed class HoverOperand
     public List<(string Name, string Value)> Effective { get; } = new();
 }
 
+/// <summary>An opcode: what it does, and for the line it's on, its bytes and how the CPU is set.</summary>
+public sealed class HoverOpCode
+{
+    public required string Code { get; init; }
+    public required string Description { get; init; }
+    public required string Flags { get; init; }
+    public List<string> Here { get; } = new();
+}
+
 public sealed class HoverResult
 {
+    public HoverOpCode? OpCode { get; set; }
     public HoverName? Name { get; set; }
     public HoverOperand? Operand { get; set; }
 
@@ -98,6 +111,17 @@ public sealed class HoverResult
     public string ToMarkdown()
     {
         var sb = new StringBuilder();
+
+        if (OpCode != null)
+        {
+            sb.Append($"**{OpCode.Code}** {OpCode.Description}".TrimEnd());
+
+            if (OpCode.Flags != "")
+                sb.Append($"  \nFlags: {OpCode.Flags}");
+
+            foreach (var line in OpCode.Here)
+                sb.Append($"  \n{line}");
+        }
 
         if (Name != null)
         {
@@ -122,6 +146,9 @@ public sealed class HoverResult
 
                 if (Name.ExportOf != null)
                     sb.Append($"  \nExport of `{Name.ExportOf}`");
+
+                if (Name.Settings != null)
+                    sb.Append($"  \n{Name.Settings}");
 
                 foreach (var line in Name.Layout)
                     sb.Append($"  \n{line}");
@@ -208,6 +235,55 @@ public static partial class HoverBuilder
         return result.Name == null && result.Operand == null && result.GeneratedLine == null ? null : result;
     }
 
+    /// <param name="line">The line it's on, or null if it isn't in the build.</param>
+    public static HoverResult BuildOpCode(ICpuOpCode opCode, ICpu cpu, Line? line)
+    {
+        var result = new HoverOpCode { Code = opCode.Code.ToLowerInvariant(), Description = opCode.Description, Flags = opCode.Flags };
+
+        // it's another line if it's been edited since
+        if (line != null && line.OpCode.Code == opCode.Code && line.Data.Length > 0)
+        {
+            result.Here.Add($"{ModeName(line)}, {(line.Data.Length == 1 ? "1 byte" : $"{line.Data.Length} bytes")}: `{string.Join(' ', line.Data.Select(i => i.ToString("X2")))}`");
+
+            foreach (var setting in line.Instruction.UsesSettings)
+            {
+                result.Here.Add(line.KnownSettings[setting] is { } known ? $"{setting.Name} is {setting.Values[known].Text} here" :
+                    $"Whether {setting.Name} is {string.Join(" or ", setting.Values.Select(i => i.Text))} isn't known here");
+            }
+
+            // what it changes them to, eg rep #$30
+            var after = new CpuSettingsState(CpuSettings.Unknown(cpu.Settings));
+            cpu.FollowSettings(opCode, line.Operand, after);
+            if (SettingsText(after.Known) is { } changes)
+                result.Here.Add($"Makes {changes}");
+        }
+
+        return new HoverResult { OpCode = result };
+    }
+
+    // with the size if that depends on how the CPU is set
+    private static string ModeName(Line line)
+    {
+        var mode = line.AccessMode;
+        return mode.Parameters.Any(i => i.SizedBy != null) ? $"{mode.Name}, {(line.Data.Length - line.Instruction.OpCode.Count) * 8} bit" : mode.Name;
+    }
+
+    // eg "A 16 bit and X/Y 8 bit", or null if none are known
+    private static string? SettingsText(CpuSettings settings) =>
+        settings.Settings.Where(i => settings[i] != null).Select(i => $"{i.Name} {i.Values[settings[i]!.Value].Text}").ToArray() is { Length: > 0 } known ? string.Join(" and ", known) : null;
+
+    private static string? RoutineText(IAsmVariable variable, CompileState state)
+    {
+        if (state.FindProcedure(variable)?.Routine is not { } routine)
+            return null;
+
+        var needs = SettingsText(routine.Entry) is { } entry ? $"Called with {entry}" : null;
+        var returns = routine.Exit != null && !routine.Exit.Equals(routine.Entry) && SettingsText(routine.Exit) is { } exit ? $"returns with {exit}" : null;
+
+        return needs == null && returns != null ? char.ToUpperInvariant(returns[0]) + returns[1..] :
+            string.Join(", ", new[] { needs, returns }.Where(i => i != null)) is { Length: > 0 } text ? text : null;
+    }
+
     private static HoverName DescribeName(string name, Context context)
     {
         if (!Lookup(name, context, out var variable, out var owner))
@@ -235,7 +311,8 @@ public static partial class HoverBuilder
             Value = variable is AsmVariable { Vram: true } ? null : IsAddress(variable) ? HoverNumber.OfAddress(variable.Value) : HoverNumber.Of(variable.Value),
             Note = variable is AsmVariable { Vram: true } ? $"VRAM ${variable.Value:X5}" : IsAddress(variable) ? context.Runtime?.AddressNote(variable.Value) : null,
             Live = context.Runtime?.Describe(variable),
-            ExportOf = variable is AsmVariable { AliasOf: not null } alias ? alias.AliasOf : null
+            ExportOf = variable is AsmVariable { AliasOf: not null } alias ? alias.AliasOf : null,
+            Settings = RoutineText(variable, context.State)
         };
 
         // a struct's own name shows its layout
@@ -285,7 +362,7 @@ public static partial class HoverBuilder
         else
         {
             result.Value = new HoverNumber(operand, line.Data.Length - line.Instruction.OpCode.Count > 1, !mode.IsImmediate);
-            result.Mode = mode.Name;
+            result.Mode = ModeName(line);
         }
 
         Breakdown(result, target.Expression!, context);

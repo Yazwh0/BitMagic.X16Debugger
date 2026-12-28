@@ -216,14 +216,16 @@ internal static class ProjectSchema
     /// <summary>
     /// The schema in the VSC extension, found by going up from the generator to the BitMagic folder.
     /// </summary>
-    public static string DefaultOutput()
+    public static string DefaultOutput() => Path.Combine(ExtensionFolder(), "debugProject.schema.json");
+
+    public static string ExtensionFolder()
     {
         var folder = new DirectoryInfo(AppContext.BaseDirectory);
         while (folder != null)
         {
             var extension = Path.Combine(folder.FullName, "BitMagic.VSC", "Bitmagic.VscExtension");
             if (Directory.Exists(extension))
-                return Path.Combine(extension, "debugProject.schema.json");
+                return extension;
 
             folder = folder.Parent;
         }

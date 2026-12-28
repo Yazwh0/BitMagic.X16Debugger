@@ -34,7 +34,7 @@ public sealed class HoverTarget
     /// <summary>The value part of the operand, without its addressing mode (`COUNT+1`, `lines`).</summary>
     public string? Expression { get; init; }
 
-    /// <summary>The addressing mode around the expression: `#`, `,x`, `,y`, `(`, `)`, `,x)` and `),y`.</summary>
+    /// <summary>The addressing mode around the expression, eg `#` before it, or `(` before and `),y` after.</summary>
     public string Prefix { get; init; } = "";
     public string Suffix { get; init; } = "";
 
@@ -64,16 +64,11 @@ public static partial class HoverText
     [GeneratedRegex(@"\G[<>]?[A-Za-z_]\w*:\s+")]
     private static partial Regex OperandLabel();
 
-    [GeneratedRegex(@"^\((?<e>.*)\)\s*,\s*[yY]$")]
-    private static partial Regex IndirectY();
-
-    [GeneratedRegex(@"^\((?<e>.*?)\s*,\s*[xX]\s*\)$")]
-    private static partial Regex IndirectX();
-
-    [GeneratedRegex(@"^\((?<e>.*)\)$")]
+    // (zp), (zp),y, (zp,x), (stack,s),y, [zp] and [zp],y. Any CPU's, whichever this is for
+    [GeneratedRegex(@"^(?<open>[(\[])\s*(?<e>.*?)\s*(?:,\s*(?<in>x|sp?)\s*)?(?<close>[)\]])\s*(?:,\s*(?<r>[yz]))?$", RegexOptions.IgnoreCase)]
     private static partial Regex Indirect();
 
-    [GeneratedRegex(@"^(?<e>.*?)\s*,\s*(?<r>[xXyY])$")]
+    [GeneratedRegex(@"^(?<e>.*?)\s*,\s*(?<r>[xys])$", RegexOptions.IgnoreCase)]
     private static partial Regex Indexed();
 
     public static HoverTarget? Find(string line, int column)
@@ -126,6 +121,24 @@ public static partial class HoverText
 
         return FindInInstruction(code, start, column);
     }
+
+    /// <summary>
+    /// The opcode at the column, in lower case without any size on it (lda.w), if that's what's under the cursor. It can be any
+    /// word at the start of a line, as only the CPU knows if it's one.
+    /// </summary>
+    public static (string Code, int Start, int End)? FindOpCode(string line, int column)
+    {
+        var match = OpCode().Match(line);
+        if (!match.Success)
+            return null;
+
+        var word = match.Groups["word"];
+        return column >= word.Index && column < word.Index + word.Length ?
+            (match.Groups["code"].Value.ToLowerInvariant(), word.Index, word.Index + word.Length) : null;
+    }
+
+    [GeneratedRegex(@"^\s*(?:\.:\s*)?(?<word>(?<code>[A-Za-z]\w*)(?:\.[bwlBWL])?)(?=\s|;|$)")]
+    private static partial Regex OpCode();
 
     private static HoverTarget? FindInInstruction(string code, int start, int column)
     {
@@ -323,15 +336,13 @@ public static partial class HoverText
             return ("#", operand[start..], "", start);
         }
 
-        foreach (var (regex, prefix, suffix) in new[] { (IndirectY(), "(", "),y"), (IndirectX(), "(", ",x)"), (Indirect(), "(", ")") })
+        var indirect = Indirect().Match(operand);
+        if (indirect.Success)
         {
-            var match = regex.Match(operand);
-            if (match.Success)
-            {
-                var e = match.Groups["e"];
-                var start = Skip(operand, e.Index);
-                return (prefix, operand[start..TrimEnd(operand, e.Index + e.Length)], suffix, start);
-            }
+            string Register(string group) => indirect.Groups[group] is { Success: true } register ? "," + register.Value.ToLowerInvariant() : "";
+
+            var e = indirect.Groups["e"];
+            return (indirect.Groups["open"].Value, e.Value, Register("in") + indirect.Groups["close"].Value + Register("r"), e.Index);
         }
 
         var indexed = Indexed().Match(operand);

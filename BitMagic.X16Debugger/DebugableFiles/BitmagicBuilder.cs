@@ -78,7 +78,7 @@ internal class BitmagicBuilder
         if (project.Target.Disagreement(content) is { } disagreement)
             throw new CompilerGeneralException($"{Path.GetFileName(source)}: {disagreement}");
 
-        var engine = CsasmEngine.CreateEngine(project.Target.Cpu);
+        var engine = CsasmEngine.CreateEngine(project.Target);
 
         if (content.Any()) // ??
         {

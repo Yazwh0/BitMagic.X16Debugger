@@ -103,7 +103,7 @@ public sealed class HoverSnapshot(IReadOnlyList<HoverUnit> units)
     {
         var target = HoverText.Find(lineText, column);
         if (target == null)
-            return null;
+            return HoverOpCode(path, line, lineText, column);
 
         var found = Find(path, line);
         if (found == null)
@@ -170,6 +170,16 @@ public sealed class HoverSnapshot(IReadOnlyList<HoverUnit> units)
         return target.Name != null && target.Expression == target.Name || target.Operand == null ?
             (text, target.NameStart, target.NameEnd) :
             (text, target.OperandStart, target.OperandEnd);
+    }
+
+    // what the opcode does, and what it is here if the line is still what was built
+    private (HoverResult Result, int Start, int End)? HoverOpCode(string path, int line, string lineText, int column)
+    {
+        if (HoverText.FindOpCode(lineText, column) is not (string code, int start, int end) || Find(path, line) is not (HoverUnit unit, int compiledLine) ||
+            !unit.State.Cpu.OpCodes.TryGetValue(code, out var opCode))
+            return null;
+
+        return (HoverBuilder.BuildOpCode(opCode, unit.State.Cpu, unit.Output(compiledLine) as Line), start, end);
     }
 
     private static string Normalise(string line)
