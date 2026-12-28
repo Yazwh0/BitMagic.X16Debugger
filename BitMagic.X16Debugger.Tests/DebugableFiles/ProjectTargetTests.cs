@@ -14,7 +14,10 @@ namespace BitMagic.X16Debugger.Tests.DebugableFiles;
 public class ProjectTargetTests
 {
     private string _folder = "";
-    private readonly ServiceManager _serviceManager = new(_ => new Emulator(), new FakeEmulatorLogger());
+    private readonly FakeEmulatorLogger _logger = new();
+    private readonly ServiceManager _serviceManager;
+
+    public ProjectTargetTests() => _serviceManager = new(_ => new Emulator(), _logger);
 
     [TestInitialize]
     public void Setup()
@@ -38,7 +41,7 @@ public class ProjectTargetTests
     {
         var projectService = new ProjectService();
         projectService.SetProject(project, _folder);
-        await new ProjectBuilder(projectService, _serviceManager, new FakeEmulatorLogger()).Build();
+        await new ProjectBuilder(projectService, _serviceManager, _logger).Build();
     }
 
     private async Task<string> BuildError(string json)
@@ -65,6 +68,17 @@ public class ProjectTargetTests
         Write("main.bmasm", "    xba\n    lda.l VERA:CTRL\n");
         await Build("{ \"source\": \"main.bmasm\", \"cpu\": \"WDC65c816\" }");
         Assert.AreEqual("WDC65c816", CpuOf("MAIN.PRG"));
+    }
+
+    // the C# isn't in what's compiled, so its lines aren't the ones in the file
+    [TestMethod]
+    public async Task Warnings_AreOnTheLineInTheFile()
+    {
+        Write("main.bmasm", "    var size = 16;\n\n    for (var i = 0; i < 3; i++)\n    {\n    nop\n    }\n    jsr wide\n    stp\n.proc wide a16\n    rts\n.endproc\n");
+        await Build("{ \"source\": \"main.bmasm\", \"cpu\": \"WDC65c816\" }");
+
+        var warning = _logger.Lines.First(i => i.Contains("'wide' needs A to be 16 bit"));
+        StringAssert.Contains(warning, "On line 7 in file 'main.bmasm'.");
     }
 
     [TestMethod]

@@ -34,7 +34,7 @@ public class SegmentWithoutAddressTests
         Assert.AreEqual(1, warnings.Length);
         var start = result.State.Segments["DATA"].StartAddress;
         StringAssert.Contains(warnings[0], $"'DATA.BIN' is compiled for ${start:X4}, where 'Main' ended");
-        StringAssert.Contains(warnings[0], "Line 6 in file 'unittest.bmasm'");
+        StringAssert.Contains(warnings[0], "line 6 in file 'unittest.bmasm'");
     }
 
     [TestMethod]
