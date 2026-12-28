@@ -11,8 +11,12 @@ namespace BitMagic.X16Debugger.Hovers;
 /// </summary>
 public interface IHoverRuntime
 {
-    byte X { get; }
-    byte Y { get; }
+    int X { get; }
+    int Y { get; }
+
+    /// <summary>Where the zero page is, as the 65816 can move it, and if indexing past the end of it goes back to the start.</summary>
+    int ZeroPage => 0;
+    bool ZeroPageWraps => true;
 
     /// <summary>The value of a name at run time, eg a variable's current contents, or null to show its build-time value.</summary>
     string? Describe(IAsmVariable variable);
@@ -365,12 +369,14 @@ public static partial class HoverBuilder
         }
 
         // it stays in the page if it's a zero page one
-        var mask = parameter.Bytes == 1 ? 0xff : 0xffff;
-        var address = Add(operand, mode.Index) & mask;
+        var zeroPage = parameter.Bytes == 1;
+        int InPage(int value) => zeroPage ? (runtime.ZeroPage + (runtime.ZeroPageWraps ? value & 0xff : value)) & 0xffff : value & 0xffff;
+        var indexed = Add(operand, mode.Index);
+        int? address = indexed is int i ? InPage(i) : null;
 
         if (mode.IsPointer && address is int pointer)
         {
-            int? held = runtime.Peek(pointer) is byte lo && runtime.Peek((pointer + 1) & mask) is byte hi ? lo | (hi << 8) : null;
+            int? held = runtime.Peek(pointer) is byte lo && runtime.Peek(InPage(indexed!.Value + 1)) is byte hi ? lo | (hi << 8) : null;
             result.Effective.Add(("pointer", held is int h ? $"{new HoverNumber(h, true).Hex} at {new HoverNumber(pointer, pointer > 0xff).Hex}" : "can't be read"));
             address = held is int start ? Add(start, mode.PointerIndex) & 0xffff : null;
         }

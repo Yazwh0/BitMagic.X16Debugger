@@ -1,4 +1,5 @@
-﻿using BitMagic.Common.Address;
+﻿using BitMagic.Common;
+using BitMagic.Common.Address;
 using BitMagic.Decompiler;
 using BitMagic.X16Debugger.Extensions;
 using BitMagic.X16Emulator;
@@ -132,11 +133,27 @@ internal class DisassemblerManager
 
             var bank = decompileReturn.RomBank;
             var data = _emulator.RomBank.Slice(bank * 0x4000, 0x4000).ToArray();
-            var result = new Decompiler.Decompiler(_emulator.GetCpuDefinition()).Decompile(data, 0xc000, 0xffff, bank, _sourceMapManager.Symbols);
+            var result = new Decompiler.Decompiler(_emulator.GetCpuDefinition()).Decompile(data, 0xc000, 0xffff, bank, _sourceMapManager.Symbols,
+                knownSettings: KnownSettings(0xc000, bank));
 
             decompileReturn.Items = result.Items;
             decompileReturn.LastAddress = result.LastAddress;
         }
+    }
+
+    // The CPU's settings for the instructions from this address, eg a 65816's register sizes, where they've run or are compiled
+    private Func<int, CpuSettings> KnownSettings(int start, int bank)
+    {
+        var cpu = _emulator.GetCpuDefinition();
+
+        return index =>
+        {
+            var (address, banked) = AddressFunctions.GetMemoryLocations(bank, start + index);
+
+            // for ROM, what's run is only kept with the bank that's there now
+            var known = _emulator.KnownSettings(cpu, start >= 0xc000 && bank == (int)_emulator.RomBankAct ? address : banked == 0 ? address : banked);
+            return known;
+        };
     }
 
     /// <summary>
@@ -244,7 +261,7 @@ internal class DisassemblerManager
             var item = decompileReturn;
             var decompiler = new Decompiler.Decompiler(_emulator.GetCpuDefinition());
             var data = _emulator.RamBank.Slice(ramBank * 0x2000, 0x2000);
-            var result = decompiler.Decompile(data, 0xa000, 0xbfff, ramBank, _sourceMapManager.Symbols, null);
+            var result = decompiler.Decompile(data, 0xa000, 0xbfff, ramBank, _sourceMapManager.Symbols, null, KnownSettings(0xa000, ramBank));
             item.Items = result.Items;
             if (item.ReferenceId != null && _breakpointManager != null)
             {
@@ -290,7 +307,7 @@ internal class DisassemblerManager
 
             // decompile from 0x200 onwards
             var data = _emulator.Memory.Slice(0x200, 0xa000);
-            var result = decompiler.Decompile(data, 0x0200, 0x9f00, 0, _sourceMapManager.Symbols);
+            var result = decompiler.Decompile(data, 0x0200, 0x9f00, 0, _sourceMapManager.Symbols, knownSettings: KnownSettings(0x200, 0));
             var newBreakpoints = new List<Breakpoint>();
             item.Items = result.Items;
             if (item.ReferenceId != null && _breakpointManager != null)

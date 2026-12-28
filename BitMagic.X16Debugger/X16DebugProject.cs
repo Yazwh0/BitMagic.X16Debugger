@@ -153,21 +153,23 @@ Symbols for the ROM banks will also be loaded from here, using the names from Ro
     /// What the project is for: the machine, and the CPU that's in it. Everything is told this, so it's the only place that
     /// says. Null if there's just a source file.
     /// </summary>
-    public Target? GetTarget() => GetTarget(Cpu);
+    public Target? GetTarget() => GetTarget(string.IsNullOrWhiteSpace(Cpu) ? [] : [Cpu]);
 
     /// <summary>
-    /// What one of the project's files is for, as it can be compiled for another CPU.
+    /// What one of the project's files is for, as it can be compiled for another CPU, or to run on any of a few.
     /// </summary>
-    public Target? GetTarget(BitmagicInputFile file) => GetTarget(string.IsNullOrWhiteSpace(file.Cpu) ? Cpu : file.Cpu);
+    public Target? GetTarget(BitmagicInputFile file) =>
+        file.Cpu?.Where(i => !string.IsNullOrWhiteSpace(i)).ToArray() is { Length: > 0 } cpus ? GetTarget(cpus) : GetTarget();
 
-    private Target? GetTarget(string? cpu)
+    private Target? GetTarget(string[] cpus)
     {
-        if (SourceOnly)
+        // unless the launch says the CPU, see X16Debug
+        if (SourceOnly && cpus.Length == 0)
             return null;
 
         try
         {
-            return Target.Get(Machine, cpu);
+            return Target.GetCommon(Machine, cpus);
         }
         catch (ArgumentException e)
         {
@@ -588,8 +590,35 @@ public class BitmagicInputFile : IDebugProjectFile
 
     [SchemaEnum(typeof(BitMagic.Cpu.CpuFactory))]
     [JsonProperty("cpu")]
-    [Description("The CPU this file is compiled for, if it isn't the project's. eg a program that's only loaded if the machine has that CPU.")]
-    public string? Cpu { get; set; }
+    [Description("The CPU this file is compiled for, if it isn't the project's. eg a program that's only loaded if the machine has that CPU. It can be a list, for a file that has to run on any of them, eg a loader. Then it can only use the instructions they all have.")]
+    [JsonConverter(typeof(OneOrMoreConverter))]
+    public string[]? Cpu { get; set; }
+}
+
+/// <summary>
+/// A string, or a list of them.
+/// </summary>
+public class OneOrMoreConverter : JsonConverter<string[]?>
+{
+    public override string[]? ReadJson(JsonReader reader, Type objectType, string[]? existingValue, bool hasExistingValue, JsonSerializer serializer)
+    {
+        var token = JToken.Load(reader);
+
+        return token.Type switch
+        {
+            JTokenType.Null => null,
+            JTokenType.Array => token.Select(i => i.ToString()).ToArray(),
+            _ => [token.ToString()]
+        };
+    }
+
+    public override void WriteJson(JsonWriter writer, string[]? value, JsonSerializer serializer)
+    {
+        if (value is { Length: 1 })
+            writer.WriteValue(value[0]);
+        else
+            serializer.Serialize(writer, value);
+    }
 }
 
 [JsonObject("rtcNvram")]

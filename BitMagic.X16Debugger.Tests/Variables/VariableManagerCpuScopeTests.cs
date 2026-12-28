@@ -66,10 +66,36 @@ public class VariableManagerCpuScopeTests
         _emulator.Cpu.A = 0x1234;
         ((Cpu65816)_emulator.Cpu).D = 0x5678;
 
-        Assert.AreEqual("0x1234", GetCpuVariable("A").GetVariable().Value);
+        Assert.AreEqual("0x34", GetCpuVariable("A").GetVariable().Value);
         Assert.AreEqual("0x5678", GetCpuVariable("D").GetVariable().Value);
         Assert.IsNotNull(GetFlagVariable("Memory8Bit"));
         Assert.AreEqual(1, _scopeManager.GetScope("CPU", false).Variables.Count(i => i.Name == "A"));
+    }
+
+    // shown and changed at the size the CPU is using, which leaves the rest of A as it was
+    [TestMethod]
+    [DataRow(true, "0x34", "0x12", "0x78", "0x99", 0x12cdu)]
+    [DataRow(false, "0x1234", "0x12", "0x5678", "0x5699", 0xabcdu)]
+    public void Wdc65c816_RegisterSizes(bool small, string a, string b, string x, string y, uint changed)
+    {
+        _emulator.SetOptions(new EmulatorOptions { Cpu = "WDC65c816" });
+        _variableManager.SetupCpuVariables();
+
+        var cpu = (Cpu65816)_emulator.Cpu;
+        cpu.Emulation = false;
+        (cpu.Memory8Bit, cpu.Index8Bit) = (small, small);
+        (cpu.A, cpu.X, cpu.Y) = (0x1234, 0x5678, 0x5699);
+
+        Assert.AreEqual(a, GetCpuVariable("A").GetVariable().Value);
+        Assert.AreEqual(b, GetCpuVariable("B").GetVariable().Value);
+        Assert.AreEqual(x, GetCpuVariable("X").GetVariable().Value);
+        Assert.AreEqual(y, GetCpuVariable("Y").GetVariable().Value);
+
+        GetCpuVariable("A").SetVariable(new SetVariableArguments { Name = "A", Value = "0xabcd" });
+        Assert.AreEqual(changed, cpu.A);
+
+        GetCpuVariable("B").SetVariable(new SetVariableArguments { Name = "B", Value = "0x77" });
+        Assert.AreEqual(0x77cdu, cpu.A);
     }
 
     [TestMethod]

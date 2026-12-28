@@ -5,6 +5,7 @@ using BitMagic.Common.Address;
 using BitMagic.Compiler;
 using BitMagic.Compiler.Exceptions;
 using BitMagic.Compiler.Files;
+using BitMagic.Cpu;
 using BitMagic.Decompiler;
 using BitMagic.Machines;
 using BitMagic.TemplateEngine.Compiler;
@@ -428,6 +429,16 @@ public partial class X16Debug : DebugAdapterBase
             _debugProject = new X16DebugProject { SourceOnly = true, Source = toCompile };
         }
 
+        // so there can be a launch for each CPU, with the one project
+        var cpuOverride = arguments.ConfigurationProperties.GetValueAsString("cpu");
+        if (!string.IsNullOrWhiteSpace(cpuOverride))
+        {
+            if (!CpuFactory.TryGetCpu(cpuOverride, out var launchCpu))
+                throw new ProtocolException($"Unknown CPU '{cpuOverride}' in launch.json. It can be {string.Join(", ", CpuFactory.Names)}.");
+
+            _debugProject.Cpu = launchCpu.Name;
+        }
+
         var stopOnEntry = stopOnEntryOverride ?? _debugProject.StartStepping;
 
         // a file on its own says what it's for itself
@@ -704,6 +715,7 @@ public partial class X16Debug : DebugAdapterBase
         foreach (var fileIoCall in FileIoCalls.Keys)
             _serviceManager.BreakpointManager.DebuggerBreakpoints.Add(fileIoCall);
         _serviceManager.BreakpointManager.SetDebuggerBreakpoints();
+        _emulator.SetKernalNeeds(target.Machine);
 
         if (!string.IsNullOrWhiteSpace(_debugProject.SdCard))
         {
@@ -1334,6 +1346,9 @@ public partial class X16Debug : DebugAdapterBase
             {
                 case Emulator.EmulatorResult.Stepping:
                     // the emulator doesn't check for these while it's stepping, and won't when it carries on from here
+                    if (_emulator.StopWhenNotAsNeeded && HandleNotAsNeeded())
+                        break;
+
                     if (!RunDebugActions(_emulator.Breakpoints[_emulator.Pc]))
                         this.Protocol.SendEvent(new StoppedEvent(StoppedEvent.ReasonValue.Step, "Stepping", 0, null, true));
                     _emulator.Stepping = true;
@@ -1366,6 +1381,10 @@ public partial class X16Debug : DebugAdapterBase
                     if ((_emulator.BreakpointSource & Emulator.BreakpointSourceType.Spi) != 0)
                     {
                         HandleSpiMisuse();
+                    }
+                    if ((_emulator.BreakpointSource & Emulator.BreakpointSourceType.Settings) != 0)
+                    {
+                        HandleNotAsNeeded();
                     }
 
                     break;
@@ -1685,6 +1704,22 @@ public partial class X16Debug : DebugAdapterBase
         _emulator.Stepping = true;
     }
 
+    // The CPU isn't set how the next instruction needs, eg it's for a 16 bit accumulator and it's 8 bit. False if it isn't a
+    // problem after all, so it can carry on.
+    private bool HandleNotAsNeeded()
+    {
+        if (_emulator.WhyNotAsNeeded(_serviceManager.SourceMapManager) is not { } message)
+            return false;
+
+        Logger.LogError(message);
+
+        _serviceManager.ExceptionManager.LastException = "CPU";
+        _serviceManager.ExceptionManager.LastExceptionMessage = message;
+        this.Protocol.SendEvent(new StoppedEvent(StoppedEvent.ReasonValue.Exception, message, 0, null, true));
+        _emulator.Stepping = true;
+        return true;
+    }
+
     private void HandleBeamBreakpointHit()
     {
         var stopEvent = new StoppedEvent(StoppedEvent.ReasonValue.Breakpoint, "Beam Breakpoint hit", 0, null, true);
@@ -1882,7 +1917,7 @@ public partial class X16Debug : DebugAdapterBase
             return false;
 
         // look for the action
-        var actionId = breakpointType >> 8;
+        var actionId = breakpointType >> DebugConstants.DebugActionShift & DebugConstants.DebugActionMask;
 
         var action = _serviceManager.DebugActionManager.GetAction(actionId);
 

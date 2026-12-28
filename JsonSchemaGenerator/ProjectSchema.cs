@@ -132,6 +132,9 @@ internal static class ProjectSchema
 
     private static void AddHints(JSchema schema, PropertyInfo info, Type? elementType)
     {
+        // as the source has them, which depends on how it was checked out
+        schema.Description = schema.Description?.Replace("\r\n", "\n");
+
         if (info.GetCustomAttribute<CategoryAttribute>() is { } category)
             schema.ExtensionData["x-category"] = category.Category;
 
@@ -149,9 +152,20 @@ internal static class ProjectSchema
 
         if (info.GetCustomAttribute<SchemaEnumAttribute>() is { } values)
         {
-            schema.Enum.Clear();
-            foreach (var i in values.Values)
-                schema.Enum.Add(i);
+            if (info.GetCustomAttribute<JsonConverterAttribute>()?.ConverterType == typeof(OneOrMoreConverter))
+            {
+                schema.Type = null;
+                schema.Items.Clear();
+                schema.AnyOf.Add(OneOf(values.Values));
+                schema.AnyOf.Add(new JSchema { Type = JSchemaType.Array, Items = { OneOf(values.Values) } });
+                schema.AnyOf.Add(new JSchema { Type = JSchemaType.Null });
+            }
+            else
+            {
+                schema.Enum.Clear();
+                foreach (var i in values.Values)
+                    schema.Enum.Add(i);
+            }
         }
 
         if (info.GetCustomAttribute<SchemaDeprecatedAttribute>() is { } deprecated)
@@ -159,6 +173,14 @@ internal static class ProjectSchema
             schema.ExtensionData["deprecated"] = true;
             schema.ExtensionData["deprecationMessage"] = deprecated.Message; // shown by VS Code
         }
+    }
+
+    private static JSchema OneOf(IEnumerable<string> values)
+    {
+        var toReturn = new JSchema { Type = JSchemaType.String };
+        foreach (var i in values)
+            toReturn.Enum.Add(i);
+        return toReturn;
     }
 
     /// <summary>

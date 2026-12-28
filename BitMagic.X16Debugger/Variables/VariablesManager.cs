@@ -786,11 +786,12 @@ internal class VariableManager
     // A byte or ushort for its size, so it can be used as one in an expression.
     private static VariableMap CpuRegisterVariable(CpuRegister register)
     {
-        object Value() => register.Bits <= 8 ? (object)(byte)register.Get() : (ushort)register.Get();
+        object Value() => register.Size <= 8 ? (object)(byte)register.Value : (ushort)register.Value;
 
+        // at the size the CPU is using
         return new VariableMap(register.Name, register.Bits <= 8 ? "byte" : "ushort",
-            () => $"0x{register.Get().ToString($"X{(register.Bits + 3) / 4}")}", Value,
-            setValue: value => SetRegister(value, p => register.Set(unchecked((uint)p))));
+            () => $"0x{register.Value.ToString($"X{(register.Size + 3) / 4}")}", Value,
+            setValue: value => SetRegister(value, p => register.Value = unchecked((uint)p)));
     }
 
     private static void SetRegister(string text, Action<long> setValue)

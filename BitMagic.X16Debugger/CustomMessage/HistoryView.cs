@@ -46,6 +46,8 @@ internal static class HistoryRequestHandler
 
         var cpu = emulator.GetCpuDefinition();
         var history = emulator.History;
+
+        toReturn.RegisterNames = emulator.Cpu.HistoryRegisters(default).Select(i => i.Name).ToList();
         var idx = getAll ? (int)(emulator.HistoryPosition - 1) : (int)(emulator.HistoryPosition - 1) - (arguments.Index * _pageSize);
         idx = idx & (emulator.Options.HistorySize - 1);
 
@@ -54,7 +56,7 @@ internal static class HistoryRequestHandler
             if (history[idx].SP == 0 && history[idx].OpCode == 0 && history[idx].PC == 0)
                 continue;
 
-            var opCodeDef = cpu.GetInstruction([history[idx].OpCode, (byte)history[idx].Params, (byte)(history[idx].Params >> 8)]) ?? new CpuInstruction([history[idx].OpCode], "???", AccessMode.Implied);
+            var opCodeDef = cpu.GetInstruction([history[idx].OpCode, (byte)history[idx].Params, (byte)(history[idx].Params >> 8), history[idx].ParamsHigh]) ?? new CpuInstruction([history[idx].OpCode], "???", AccessMode.Implied);
             var opCode = "";
             var debuggerAddress = AddressFunctions.GetDebuggerAddress(history[idx].PC, history[idx].RamBank, history[idx].RomBank);
             IAsmVariable? variable = null;
@@ -85,7 +87,9 @@ internal static class HistoryRequestHandler
 
             var proc = variable != null ? variable.Name : sourceMapManager.GetSymbol(debuggerAddress);
 
-            var raw = opCodeDef.Mode.Text(history[idx].Params, history[idx].PC, opCodeDef.OpCode.Count);
+            var raw = opCodeDef.Mode.Text(history[idx].Parameters, history[idx].PC, opCodeDef.OpCode.Count, CpuSettings.FromFlags(cpu.Settings, history[idx].Flags));
+            var registers = emulator.Cpu.HistoryRegisters(history[idx]);
+            int Register(string name) => (int)registers.First(i => i.Name == name).Value;
 
             if (!opCodeDef.Mode.HasAddress || opCodeDef.Mode.Parameters.Count != 1)
             {
@@ -116,14 +120,15 @@ internal static class HistoryRequestHandler
                 history[idx].RamBank,
                 history[idx].RomBank,
                 history[idx].PC,
-                history[idx].A,
-                history[idx].X,
-                history[idx].Y,
-                history[idx].SP,
+                Register("A"),
+                Register("X"),
+                Register("Y"),
+                Register("SP"),
                 emulator.Cpu.FlagsText(history[idx].Flags),
                 sourceFilename,
                 lineNumber,
-                history[idx].Clock));
+                history[idx].Clock,
+                registers.Select(i => i.ToString()).ToList()));
 
             if (idx <= 0)
                 idx = emulator.Options.HistorySize;
@@ -147,9 +152,16 @@ public class HistoryRequestArguments : DebugRequestArguments
 public class HistoryRequestResponse : ResponseBody
 {
     public List<HistoryItem> HistoryItems { get; set; } = new();
+
+    /// <summary>What each of an item's Registers is.</summary>
+    public List<string> RegisterNames { get; set; } = new();
     public bool More { get; set; }
     public int Index { get; set; }
 }
 
-
-public record class HistoryItem(string Proc, string OpCode, string RawParameter, int RamBank, int RomBank, int Pc, int A, int X, int Y, int Sp, string Flags, string SourceFile, int LineNumber, ulong Clock);
+/// <summary>
+/// An instruction that ran. Registers is all of the CPU's, in hex at the size it was using. A, X, Y and Sp are for anything
+/// from before that, which expects a 65C02.
+/// </summary>
+public record class HistoryItem(string Proc, string OpCode, string RawParameter, int RamBank, int RomBank, int Pc, int A, int X, int Y, int Sp, string Flags, string SourceFile, int LineNumber, ulong Clock,
+    List<string> Registers);

@@ -22,7 +22,7 @@ internal static class CpuProfilerRequestHandler
     {
         new ("true", LineType.BuiltIn, "Default", "", "", "")
     };
-    private static readonly List<Func<ushort, byte, byte, byte, byte, byte, byte, ushort, byte, byte, ushort, ulong, PixelRgba?>> _pens = new();
+    private static readonly List<ProfilerPen> _pens = new();
 
     public static CpuProfilerResponse HandleRequest(CpuProfilerArguements? arguments, Emulator emulator, SourceMapManager sourceMapManager, DebugableFileManager debugableFileManager)
     {
@@ -224,9 +224,11 @@ internal static class CpuProfilerRequestHandler
                 }
 
                 colour = GetPenColour(h);
+                var registers = emulator.Cpu.HistoryRegisters(h);
                 foreach (var pen in _pens)
                 {
-                    var c = pen(h.PC, h.OpCode, h.RomBank, h.RamBank, h.A, h.X, h.Y, h.Params, h.Flags, h.SP, h.CpuY, h.Clock);
+                    var c = pen(h.PC, h.OpCode, h.RomBank, h.RamBank, Register(registers, "A"), Register(registers, "X"), Register(registers, "Y"), h.Params, h.Flags,
+                        Register(registers, "SP"), h.CpuY, h.Clock, Register(registers, "D"), Register(registers, "E"));
                     if (c != null)
                     {
                         colour = c.Value;
@@ -276,19 +278,29 @@ internal static class CpuProfilerRequestHandler
         return toReturn;
     }
 
+    // 0 if the CPU doesn't have it
+    private static int Register(IReadOnlyList<CpuRegisterValue> registers, string name)
+    {
+        foreach (var register in registers)
+            if (register.Name == name)
+                return (int)register.Value;
+
+        return 0;
+    }
+
     public static PixelRgba GetPenColour(EmulatorHistory item)
     {
         return new PixelRgba((byte)(item.PC & 0xff), (byte)((item.PC & 0xff00) >> 8), item.RamBank);
     }
 
-    public static Func<ushort, byte, byte, byte, byte, byte, byte, ushort, byte, byte, ushort, ulong, PixelRgba?> BuildColorFunc(string predicate, string expression)
+    public static ProfilerPen BuildColorFunc(string predicate, string expression)
     {
         string code =
-            "new System.Func<ushort, byte, byte, byte, byte, byte, byte, ushort, byte, byte, ushort, ulong, BitMagic.Common.PixelRgba?>" +
-            $"((PC, OpCode, RomBank, RamBank, A, X, Y, Params, Flags, SP, CpuY, Clock) => ({predicate}) ? {expression} : null)";
+            "new BitMagic.X16Debugger.CustomMessage.ProfilerPen" +
+            $"((PC, OpCode, RomBank, RamBank, A, X, Y, Params, Flags, SP, CpuY, Clock, D, E) => ({predicate}) ? {expression} : null)";
 
         var scriptOptions = ScriptOptions.Default
-            .AddReferences(typeof(PixelRgba).Assembly)
+            .AddReferences(typeof(PixelRgba).Assembly, typeof(ProfilerPen).Assembly)
             .AddImports(
                 "BitMagic.Common",
                 "System"
@@ -297,7 +309,7 @@ internal static class CpuProfilerRequestHandler
         try
         {
             var func = CSharpScript
-                .EvaluateAsync<Func<ushort, byte, byte, byte, byte, byte, byte, ushort, byte, byte, ushort, ulong, PixelRgba?>>(code, scriptOptions)
+                .EvaluateAsync<ProfilerPen>(code, scriptOptions)
                 .GetAwaiter().GetResult();
 
             return func;
@@ -306,10 +318,16 @@ internal static class CpuProfilerRequestHandler
         {
             Console.WriteLine($"Error compiling predicate: {predicate} with expression: {expression}");
             Console.WriteLine(string.Join(Environment.NewLine, e.Diagnostics));
-            return (PC, OpCode, RomBank, RamBank, A, X, Y, Params, Flags, SP, CpuY, Clock) => new PixelRgba(255, 0, 0);
+            return (PC, OpCode, RomBank, RamBank, A, X, Y, Params, Flags, SP, CpuY, Clock, D, E) => new PixelRgba(255, 0, 0);
         }
     }
 }
+
+/// <summary>
+/// The colour for an instruction, or null if it isn't for it. What a rule's expressions can use. The registers are what the
+/// CPU was using of them, so up to 16 bits on a 65816, and D and E are 0 on a CPU without them.
+/// </summary>
+public delegate PixelRgba? ProfilerPen(ushort PC, byte OpCode, byte RomBank, byte RamBank, int A, int X, int Y, ushort Params, byte Flags, int SP, ushort CpuY, ulong Clock, int D, int E);
 
 public class CpuProfilerArguements : DebugRequestArguments
 {

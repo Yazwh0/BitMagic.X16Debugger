@@ -99,6 +99,17 @@ public class ProjectTargetTests
         StringAssert.Contains(await BuildError($"{{ \"source\": \"main.bmasm\", {setting} }}"), expected);
     }
 
+    [TestMethod]
+    public async Task AFileForMoreThanOneCpu()
+    {
+        Write("loader.bmasm", "    lda #1\n    stz $30\n    stp\n");
+        await Build("{ \"files\": [ { \"type\": \"bitmagic\", \"filename\": \"loader.bmasm\", \"cpu\": [ \"WDC65c02\", \"WDC65c816\" ] } ] }");
+        Assert.AreEqual("WDC65c02/WDC65c816", CpuOf("LOADER.PRG"));
+
+        foreach (var cpu in CpuFactory.All.Take(2))
+            Assert.IsNull(_serviceManager.DebugableFileManager.GetFile_New("LOADER.PRG")!.CompileState!.WhyNotOn(cpu));
+    }
+
     // a loader that picks one of two programs by the CPU it finds
     [TestMethod]
     public async Task FilesForDifferentCpus()
