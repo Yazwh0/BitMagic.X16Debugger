@@ -267,6 +267,8 @@ internal sealed class EmulatorHoverRuntime(Emulator emulator) : IHoverRuntime
         return $"{{{string.Join(", ", parts)}}}";
     }
 
+    public string? Describe(VariableDataType type, int address) => DescribeValue(type, address);
+
     private string? DescribeValue(VariableDataType type, int address)
     {
         int? Read(int size)

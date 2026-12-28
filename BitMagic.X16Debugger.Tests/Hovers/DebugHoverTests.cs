@@ -38,20 +38,25 @@ public class DebugHoverTests
     private DebugHover _hover = null!;
 
     [TestInitialize]
-    public async Task Setup()
+    public Task Setup() => Build(Source);
+
+    private async Task Build(string source, string? cpu = null)
     {
+        Cleanup();
         _folder = Path.Combine(Path.GetTempPath(), "BitMagicDebugHoverTest" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_folder);
         _path = Path.Combine(_folder, "main.bmasm");
-        File.WriteAllText(_path, Source);
+        File.WriteAllText(_path, source);
         _path = _path.FixFilename();
-        _lines = Source.Split('\n').Select(i => i.TrimEnd('\r')).ToArray();
+        _lines = source.Split('\n').Select(i => i.TrimEnd('\r')).ToArray();
 
         _emulator = new Emulator();
+        if (cpu != null)
+            _emulator.SetOptions(new EmulatorOptions { Cpu = cpu });
         _serviceManager = new ServiceManager(_ => _emulator, new FakeEmulatorLogger());
 
         var projectService = new ProjectService();
-        projectService.SetProject(new X16DebugProject { Source = "main.bmasm", BasePath = _folder }, _folder);
+        projectService.SetProject(new X16DebugProject { Source = "main.bmasm", BasePath = _folder, Cpu = cpu }, _folder);
         await new ProjectBuilder(projectService, _serviceManager, new FakeEmulatorLogger()).Build();
 
         _hover = new DebugHover(_serviceManager);
@@ -59,7 +64,12 @@ public class DebugHoverTests
     }
 
     [TestCleanup]
-    public void Cleanup() => Directory.Delete(_folder, true);
+    public void Cleanup()
+    {
+        if (_folder != "")
+            Directory.Delete(_folder, true);
+        _folder = "";
+    }
 
     // an evaluate request as VSCode sends it for a hover over 'expression' on the line containing 'line'
     private EvaluateArguments Request(string line, string expression, bool withPosition = true)
@@ -153,6 +163,79 @@ public class DebugHoverTests
 
         var children = Children(response);
         Assert.AreEqual("$A000 (RAM bank 2)", children.First(i => i.Name == "address").Value);
+    }
+
+    private const string Balls =
+@".org $810
+.struct Ball
+    .padvar ushort x
+    .padvar short  dx
+    .padvar byte   colour
+.endstruct
+.proc move a16 i16
+    lda Ball:x
+    adc Ball:dx
+    inc Ball:colour
+    lda Ball:x, x
+    sep #$20
+    lda Ball:dx
+    ldy Ball:x
+    lda counter
+    rts
+.endproc
+    .var Ball[3] balls
+    .var byte counter
+";
+
+    // the direct page is at a ball, so its fields' offsets are where they are
+    [TestMethod]
+    [DataRow("lda Ball:x", "Ball:x", "$1234 (4660)", "{0} (balls[2]:x)")]
+    [DataRow("adc Ball:dx", "Ball:dx", "$FFFB (-5)", "{2} (balls[2]:dx)")]
+    [DataRow("inc Ball:colour", "Ball:colour", "$0607 (1543)", "{4} (balls[2]:colour)")]  // a 16 bit inc
+    [DataRow("lda Ball:x, x", "Ball:x, x", "$34FF (13567)", "{-1} (balls[1]:colour)")]
+    [DataRow("lda Ball:dx", "Ball:dx", "$FB (251)", "{2} (balls[2]:dx)")]                  // A is 8 bit by here
+    [DataRow("ldy Ball:x", "Ball:x", "$1234 (4660)", "{0} (balls[2]:x)")]
+    public async Task DirectPage_IsWhereTheOperandIs(string line, string at, string value, string address)
+    {
+        await Build(Balls, "WDC65c816");
+        var ball = Address("balls") + 10;
+        var cpu = (Cpu65816)_emulator.Cpu;
+        (cpu.Emulation, cpu.Memory8Bit, cpu.Index8Bit) = (false, false, false);
+        cpu.D = (uint)ball;
+        cpu.X = 0xffff;
+        new byte[] { 0xff, 0x34, 0x12, 0xfb, 0xff, 0x07, 0x06 }.CopyTo(_emulator.Memory[(ball - 1)..]);
+
+        var response = _hover.Evaluate(Request(line, at));
+
+        Assert.IsNotNull(response);
+        Assert.AreEqual(value, response.Result);
+
+        var offset = address[1..address.IndexOf('}')];
+        var children = Children(response);
+        Assert.AreEqual($"${ball:X4}", children.First(i => i.Name == "direct page").Value);
+        Assert.AreEqual($"${ball + int.Parse(offset):X4}{address[(address.IndexOf('}') + 1)..]}", children.First(i => i.Name == "address").Value);
+    }
+
+    [TestMethod]
+    public async Task DirectPage_LeavesOtherOperandsAlone()
+    {
+        await Build(Balls, "WDC65c816");
+        ((Cpu65816)_emulator.Cpu).D = 0x1000;
+        _emulator.Memory[Address("counter")] = 0x2a;
+
+        Assert.AreEqual("$2A (42)", _hover.Evaluate(Request("lda counter", "counter"))!.Result);
+    }
+
+    // a number for a zero page address, on any CPU
+    [TestMethod]
+    public async Task ZeroPage_AConstantIsAnAddress()
+    {
+        await Build(".org $810\n.const SCORE = $30\n    lda SCORE\n    lda #SCORE\n    jsr there\n    stp\n.proc there\n    rts\n.endproc\n");
+        _emulator.Memory[0x30] = 0x99;
+
+        Assert.AreEqual("$99 (153)", _hover.Evaluate(Request("lda SCORE", "SCORE"))!.Result);
+        Assert.AreEqual("$30 (48)", _hover.Evaluate(Request("lda #SCORE", "SCORE"))!.Result);
+        StringAssert.StartsWith(_hover.Evaluate(Request("jsr there", "there"))!.Result, "$08");
     }
 
     [TestMethod]
