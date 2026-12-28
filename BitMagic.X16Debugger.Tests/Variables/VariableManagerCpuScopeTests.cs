@@ -72,6 +72,29 @@ public class VariableManagerCpuScopeTests
         Assert.AreEqual(1, _scopeManager.GetScope("CPU", false).Variables.Count(i => i.Name == "A"));
     }
 
+    // E and the flags say it too, but not in words
+    [TestMethod]
+    public void Wdc65c816_Mode()
+    {
+        Assert.IsFalse(_scopeManager.GetScope("CPU", false).Variables.Any(i => i.Name == "Mode")); // the 65C02 only has one
+
+        _emulator.SetOptions(new EmulatorOptions { Cpu = "WDC65c816" });
+        _variableManager.SetupCpuVariables();
+
+        var cpu = (Cpu65816)_emulator.Cpu;
+        var mode = GetCpuVariable("Mode");
+        Assert.AreEqual("Emulation", mode.GetVariable().Value);
+
+        cpu.Emulation = false;
+        Assert.AreEqual("Native, A 8 bit, X/Y 8 bit", mode.GetVariable().Value);
+        cpu.Memory8Bit = false;
+        Assert.AreEqual("Native, A 16 bit, X/Y 8 bit", mode.GetVariable().Value);
+        cpu.Index8Bit = false;
+        Assert.AreEqual("Native, A 16 bit, X/Y 16 bit", mode.GetVariable().Value);
+        Assert.IsNull(mode.SetValue);
+        Assert.IsNotNull(GetCpuVariable("E").SetValue);
+    }
+
     // shown and changed at the size the CPU is using, which leaves the rest of A as it was
     [TestMethod]
     [DataRow(true, "0x34", "0x12", "0x78", "0x99", 0x12cdu)]

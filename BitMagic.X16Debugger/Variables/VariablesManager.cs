@@ -203,6 +203,9 @@ internal class VariableManager
         var scope = GetNewScope("CPU");
         scope.Clear();
 
+        if (_emulator.Cpu.Mode != null)
+            scope.AddVariable(new VariableMap("Mode", "string", () => _emulator.Cpu.Mode ?? ""));
+
         scope.AddVariable(
             Register(
                 new VariableChildren("Flags",
