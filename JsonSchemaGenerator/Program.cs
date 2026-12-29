@@ -24,6 +24,15 @@ var filename = Path.GetFullPath(string.IsNullOrWhiteSpace(options.Output) ? Proj
 
 Console.WriteLine($"Writing to : {filename}");
 File.WriteAllText(filename, schema.ToString() + Environment.NewLine);
+
+var grammar = !string.IsNullOrWhiteSpace(options.Grammar) ? options.Grammar : string.IsNullOrWhiteSpace(options.Output) ? BmasmGrammar.DefaultFile() : null;
+if (grammar != null)
+{
+    grammar = Path.GetFullPath(grammar);
+    Console.WriteLine($"Updating : {grammar}");
+    File.WriteAllText(grammar, BmasmGrammar.Update(File.ReadAllText(grammar)));
+}
+
 Console.WriteLine("Done.");
 
 return 0;

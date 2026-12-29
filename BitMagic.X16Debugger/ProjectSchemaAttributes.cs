@@ -37,13 +37,14 @@ public sealed class SchemaExamplesAttribute(params string[] examples) : Attribut
 
 /// <summary>
 /// The only values allowed for a string setting, written to the schema as <c>enum</c>.
-/// Either list them, or give an enum type to take the names from.
+/// Either list them, or give a type to take them from: an enum, or a class with a static Names.
 /// </summary>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class SchemaEnumAttribute : Attribute
 {
     public SchemaEnumAttribute(params string[] values) => Values = values;
-    public SchemaEnumAttribute(Type enumType) => Values = Enum.GetNames(enumType);
+    public SchemaEnumAttribute(Type type) => Values = type.IsEnum ? Enum.GetNames(type) :
+        type.GetProperty("Names")?.GetValue(null) as string[] ?? throw new ArgumentException($"{type.Name} has no static Names.");
 
     public string[] Values { get; }
 }

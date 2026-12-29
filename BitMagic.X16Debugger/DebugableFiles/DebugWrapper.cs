@@ -1,5 +1,6 @@
 ﻿using BitMagic.Common;
 using BitMagic.Common.Address;
+using BitMagic.Compiler;
 using BitMagic.X16Debugger.Exceptions;
 using BitMagic.X16Emulator;
 using Microsoft.VisualStudio.Shared.VSCodeDebugProtocol.Messages;
@@ -36,6 +37,11 @@ internal class DebugWrapper : ISourceFile
     /// The host file this was written to or read from, so the project's sdCardFiles can place it.
     /// </summary>
     public string? HostPath { get; internal set; }
+
+    /// <summary>
+    /// What it was compiled from, if it's one of the project's bmasm programs.
+    /// </summary>
+    public CompileState? CompileState { get; internal set; }
 
     internal void PlacedOnSdCard(string sdCardPath)
     {

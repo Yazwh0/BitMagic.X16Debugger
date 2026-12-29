@@ -82,11 +82,13 @@ internal class BreakpointManager
 
             // only set local breakpoint if we're in the right bank
             if (primaryAddress < 0xa000 || bank == currentBank)
-                _emulator.Breakpoints[address] = DebugConstants.SystemBreakpoint;
+                SetFlags(address);
 
             if (secondAddress != 0)
-                _emulator.Breakpoints[secondAddress] = DebugConstants.SystemBreakpoint;
+                SetFlags(secondAddress);
         }
+
+        void SetFlags(int offset) => _emulator.Breakpoints[offset] = (_emulator.Breakpoints[offset] & CodeSettings.NeedsMask) | DebugConstants.SystemBreakpoint;
     }
 
     // Instruction breakpoints, and breakpoints on lines of the disassembly views, are set by address: "stop when the CPU
@@ -115,6 +117,14 @@ internal class BreakpointManager
             if (keep.Contains(debuggerAddress))
             {
                 _addressBreakpointsNeedRefresh = true;
+
+                // but what the code needed of the CPU goes with it
+                var (kept, keptRam, keptRom) = AddressFunctions.GetMachineAddress(debuggerAddress);
+                var (keptOffset, keptSecond) = AddressFunctions.GetMemoryLocations(keptRam > 0 ? keptRam : keptRom, kept);
+                _emulator.Breakpoints[keptOffset] &= (1u << CodeSettings.Shift) - 1;
+                if (keptSecond != 0)
+                    _emulator.Breakpoints[keptSecond] &= (1u << CodeSettings.Shift) - 1;
+
                 debuggerAddress = AddressFunctions.IncrementDebuggerAddress(debuggerAddress);
                 continue;
             }

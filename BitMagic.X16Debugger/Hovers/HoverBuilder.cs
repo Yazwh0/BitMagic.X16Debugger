@@ -11,11 +11,18 @@ namespace BitMagic.X16Debugger.Hovers;
 /// </summary>
 public interface IHoverRuntime
 {
-    byte X { get; }
-    byte Y { get; }
+    int X { get; }
+    int Y { get; }
+
+    /// <summary>Where the zero page is, as the 65816 can move it, and if indexing past the end of it goes back to the start.</summary>
+    int ZeroPage => 0;
+    bool ZeroPageWraps => true;
 
     /// <summary>The value of a name at run time, eg a variable's current contents, or null to show its build-time value.</summary>
     string? Describe(IAsmVariable variable);
+
+    /// <summary>What's at an address now, read as a type, or null where that can't be shown.</summary>
+    string? Describe(VariableDataType type, int address) => null;
 
     /// <summary>A byte of memory as the CPU would see it now, read without side effects; null where that isn't safe (IO).</summary>
     byte? Peek(int address);
@@ -57,6 +64,9 @@ public sealed class HoverName
 
     public string? ExportOf { get; init; }
 
+    /// <summary>For a procedure, how the CPU has to be set to call it, and how it returns.</summary>
+    public string? Settings { get; init; }
+
     /// <summary>For a struct, its fields: name, type and offset.</summary>
     public List<string> Layout { get; } = new();
 }
@@ -83,8 +93,18 @@ public sealed class HoverOperand
     public List<(string Name, string Value)> Effective { get; } = new();
 }
 
+/// <summary>An opcode: what it does, and for the line it's on, its bytes and how the CPU is set.</summary>
+public sealed class HoverOpCode
+{
+    public required string Code { get; init; }
+    public required string Description { get; init; }
+    public required string Flags { get; init; }
+    public List<string> Here { get; } = new();
+}
+
 public sealed class HoverResult
 {
+    public HoverOpCode? OpCode { get; set; }
     public HoverName? Name { get; set; }
     public HoverOperand? Operand { get; set; }
 
@@ -94,6 +114,17 @@ public sealed class HoverResult
     public string ToMarkdown()
     {
         var sb = new StringBuilder();
+
+        if (OpCode != null)
+        {
+            sb.Append($"**{OpCode.Code}** {OpCode.Description}".TrimEnd());
+
+            if (OpCode.Flags != "")
+                sb.Append($"  \nFlags: {OpCode.Flags}");
+
+            foreach (var line in OpCode.Here)
+                sb.Append($"  \n{line}");
+        }
 
         if (Name != null)
         {
@@ -118,6 +149,9 @@ public sealed class HoverResult
 
                 if (Name.ExportOf != null)
                     sb.Append($"  \nExport of `{Name.ExportOf}`");
+
+                if (Name.Settings != null)
+                    sb.Append($"  \n{Name.Settings}");
 
                 foreach (var line in Name.Layout)
                     sb.Append($"  \n{line}");
@@ -192,7 +226,8 @@ public static partial class HoverBuilder
             result.Name = DescribeName(target.Name, context);
 
         var showExpression = target.Expression != null &&
-            (target.Name == null || target.Expression != target.Name || target.Prefix != "" || target.Suffix != "" || target.DefinedName == target.Name);
+            (target.Name == null || target.Expression != target.Name || target.Prefix != "" || target.Suffix != "" || target.DefinedName == target.Name ||
+            IsElsewhere(target, result.Name, context));
 
         if (showExpression)
         {
@@ -202,6 +237,61 @@ public static partial class HoverBuilder
         }
 
         return result.Name == null && result.Operand == null && result.GeneratedLine == null ? null : result;
+    }
+
+    // A name on its own is normally all there is to say, as it's what's at that address. But a zero page operand can be a plain
+    // number, eg a struct's offset, and the 65816 adds the direct page to it.
+    private static bool IsElsewhere(HoverTarget target, HoverName? name, Context context) =>
+        target.Kind == HoverLineKind.Instruction && context is { Runtime: { } runtime, Output: Line { AccessMode.Parameters: [{ Kind: ParameterKind.Address, Bytes: 1 }] } } &&
+        (name?.Live == null || runtime.ZeroPage != 0);
+
+    /// <param name="line">The line it's on, or null if it isn't in the build.</param>
+    public static HoverResult BuildOpCode(ICpuOpCode opCode, ICpu cpu, Line? line)
+    {
+        var result = new HoverOpCode { Code = opCode.Code.ToLowerInvariant(), Description = opCode.Description, Flags = opCode.Flags };
+
+        // it's another line if it's been edited since
+        if (line != null && line.OpCode.Code == opCode.Code && line.Data.Length > 0)
+        {
+            result.Here.Add($"{ModeName(line)}, {(line.Data.Length == 1 ? "1 byte" : $"{line.Data.Length} bytes")}: `{string.Join(' ', line.Data.Select(i => i.ToString("X2")))}`");
+
+            foreach (var setting in line.Instruction.UsesSettings)
+            {
+                result.Here.Add(line.KnownSettings[setting] is { } known ? $"{setting.Name} is {setting.Values[known].Text} here" :
+                    $"Whether {setting.Name} is {string.Join(" or ", setting.Values.Select(i => i.Text))} isn't known here");
+            }
+
+            // what it changes them to, eg rep #$30
+            var after = new CpuSettingsState(CpuSettings.Unknown(cpu.Settings));
+            cpu.FollowSettings(opCode, line.Operand, after);
+            if (SettingsText(after.Known) is { } changes)
+                result.Here.Add($"Makes {changes}");
+        }
+
+        return new HoverResult { OpCode = result };
+    }
+
+    // with the size if that depends on how the CPU is set
+    private static string ModeName(Line line)
+    {
+        var mode = line.AccessMode;
+        return mode.Parameters.Any(i => i.SizedBy != null) ? $"{mode.Name}, {(line.Data.Length - line.Instruction.OpCode.Count) * 8} bit" : mode.Name;
+    }
+
+    // eg "A 16 bit and X/Y 8 bit", or null if none are known
+    private static string? SettingsText(CpuSettings settings) =>
+        settings.Settings.Where(i => settings[i] != null).Select(i => $"{i.Name} {i.Values[settings[i]!.Value].Text}").ToArray() is { Length: > 0 } known ? string.Join(" and ", known) : null;
+
+    private static string? RoutineText(IAsmVariable variable, CompileState state)
+    {
+        if (state.FindProcedure(variable)?.Routine is not { } routine)
+            return null;
+
+        var needs = SettingsText(routine.Entry) is { } entry ? $"Called with {entry}" : null;
+        var returns = routine.Exit != null && !routine.Exit.Equals(routine.Entry) && SettingsText(routine.Exit) is { } exit ? $"returns with {exit}" : null;
+
+        return needs == null && returns != null ? char.ToUpperInvariant(returns[0]) + returns[1..] :
+            string.Join(", ", new[] { needs, returns }.Where(i => i != null)) is { Length: > 0 } text ? text : null;
     }
 
     private static HoverName DescribeName(string name, Context context)
@@ -231,7 +321,8 @@ public static partial class HoverBuilder
             Value = variable is AsmVariable { Vram: true } ? null : IsAddress(variable) ? HoverNumber.OfAddress(variable.Value) : HoverNumber.Of(variable.Value),
             Note = variable is AsmVariable { Vram: true } ? $"VRAM ${variable.Value:X5}" : IsAddress(variable) ? context.Runtime?.AddressNote(variable.Value) : null,
             Live = context.Runtime?.Describe(variable),
-            ExportOf = variable is AsmVariable { AliasOf: not null } alias ? alias.AliasOf : null
+            ExportOf = variable is AsmVariable { AliasOf: not null } alias ? alias.AliasOf : null,
+            Settings = RoutineText(variable, context.State)
         };
 
         // a struct's own name shows its layout
@@ -263,33 +354,29 @@ public static partial class HoverBuilder
 
     private static HoverOperand DescribeOperand(HoverTarget target, Context context)
     {
-        if (context.Output is not Line line || line.Data.Length < 2)
+        if (context.Output is not Line { Operand: { } operand } line || line.AccessMode.Bytes == 0)
         {
             // not compiled, so work it out as the compiler would
             return DescribeExpression(target.Expression!, context, target.Operand);
         }
 
-        var operand = 0;
-        for (var i = 1; i < line.Data.Length; i++)
-            operand |= line.Data[i] << (8 * (i - 1));
-
         var mode = line.AccessMode;
         var result = new HoverOperand { Text = target.Operand! };
 
-        if (mode == AccessMode.Relative)
+        if (mode.Parameters is [{ Kind: ParameterKind.Relative }])
         {
-            var offset = (sbyte)line.Data[1];
-            result.Value = new HoverNumber(line.Address + line.Data.Length + offset, true, true);
-            result.Mode = $"a branch of {offset}";
+            var destination = mode.Values(operand, line.Address, line.Instruction.OpCode.Count)[0];
+            result.Value = new HoverNumber(destination, true, true);
+            result.Mode = $"a branch of {destination - line.Address - line.Data.Length}";
         }
         else
         {
-            result.Value = new HoverNumber(operand, line.Data.Length > 2, mode != AccessMode.Immediate);
-            result.Mode = ModeName(mode);
+            result.Value = new HoverNumber(operand, line.Data.Length - line.Instruction.OpCode.Count > 1, !mode.IsImmediate);
+            result.Mode = ModeName(line);
         }
 
         Breakdown(result, target.Expression!, context);
-        Effective(result, mode, operand, context.Runtime);
+        Effective(result, line, operand, context);
 
         return result;
     }
@@ -347,50 +434,114 @@ public static partial class HoverBuilder
         result.Substituted = Names().Replace(expression, m => values.TryGetValue(m.Groups["name"].Value, out var v) ? HoverNumber.Of(v).Hex : m.Value).Trim();
     }
 
-    // where an indexed or indirect operand ends up, when the registers are known
-    private static void Effective(HoverOperand result, AccessMode mode, int operand, IHoverRuntime? runtime)
+    // how many bytes an instruction loads or stores: with a 16 bit accumulator it's 2. It's the same as for its immediates
+    private static int DataSize(Line line, ICpu cpu)
     {
-        if (runtime == null)
+        if (line.Instruction.UsesSettings is not [var setting])
+            return 1;
+
+        return cpu.Instructions.SelectMany(i => i.Mode.Parameters).FirstOrDefault(i => i.SizedBy == setting)?.BytesFor(line.KnownSettings) ?? 1;
+    }
+
+    // The variable an address is in, eg "balls[2]:x", or "balls[2]:x+1" for part way through it, and what type it is if it's at
+    // the start. If there's more than one it's the smallest.
+    private static (string Name, VariableDataType? Type)? VariableAt(CompileState state, int address)
+    {
+        var found = state.Globals.GetChildVariables("App").Select(i => i.Value).OfType<AsmVariable>()
+            .Where(i => i is { RequiresReval: false, Vram: false, StructField: false, StructOffset: false, StructType: false, FromMachine: false, OperandLabel: false } &&
+                i.VariableDataType != VariableDataType.ProcStart)
+            .Select(i => (Variable: i, Field: new StructField { Name = i.Name, Offset = i.Value, VariableDataType = i.VariableDataType, Length = i.Length, Array = i.Array, Struct = i.Struct }))
+            .Where(i => address >= i.Field.Offset && address < i.Field.Offset + i.Field.Size)
+            .OrderBy(i => i.Field.Size).ThenBy(i => i.Variable.AliasOf != null)
+            .Select(i => i.Field).FirstOrDefault();
+
+        if (found == null)
+            return null;
+
+        var name = "";
+        while (true)
+        {
+            address -= found.Offset;
+            name += found.Name;
+
+            if (found.Array && found.ElementSize > 0)
+            {
+                name += $"[{address / found.ElementSize}]";
+                address %= found.ElementSize;
+            }
+
+            // a union's fields are at the same place, so it's the first that reaches
+            if (found is not { VariableDataType: VariableDataType.Struct, Struct: { } definition } ||
+                definition.Fields.FirstOrDefault(i => address >= i.Offset && address < i.Offset + i.Size) is not { } field)
+                break;
+
+            found = field;
+            name += ":";
+        }
+
+        return address == 0 ? (name, found.VariableDataType) : ($"{name}+{address}", null);
+    }
+
+    // where an operand ends up, when the registers are known
+    private static void Effective(HoverOperand result, Line line, int operand, Context context)
+    {
+        var mode = line.AccessMode;
+        var runtime = context.Runtime;
+        if (runtime == null || mode.Parameters is not [{ Kind: ParameterKind.Address } parameter])
             return;
 
-        int? address = mode switch
+        // null if it needs a register that isn't one of these
+        int? Add(int address, string? register) => register switch
         {
-            AccessMode.ZeroPageX => (operand + runtime.X) & 0xff,
-            AccessMode.ZeroPageY => (operand + runtime.Y) & 0xff,
-            AccessMode.AbsoluteX => (operand + runtime.X) & 0xffff,
-            AccessMode.AbsoluteY => (operand + runtime.Y) & 0xffff,
-            AccessMode.ZeroPage or AccessMode.Absolute => operand,
-            AccessMode.ZeroPageIndirect => Pointer(runtime, operand & 0xff),
-            AccessMode.IndirectX => Pointer(runtime, (operand + runtime.X) & 0xff),
-            AccessMode.IndirectY => Pointer(runtime, operand & 0xff) is int p ? (p + runtime.Y) & 0xffff : null,
+            null => address,
+            "x" => address + runtime.X,
+            "y" => address + runtime.Y,
             _ => null
         };
 
-        if (mode is AccessMode.ZeroPageX or AccessMode.AbsoluteX or AccessMode.IndirectX)
-            result.Effective.Add(("X", HoverNumber.Of(runtime.X).ToString()));
-        else if (mode is AccessMode.ZeroPageY or AccessMode.AbsoluteY or AccessMode.IndirectY)
-            result.Effective.Add(("Y", HoverNumber.Of(runtime.Y).ToString()));
-
-        if (mode is AccessMode.ZeroPageIndirect or AccessMode.IndirectX or AccessMode.IndirectY)
+        if ((mode.Index ?? mode.PointerIndex) is "x" or "y")
         {
-            var pointer = mode == AccessMode.IndirectX ? (operand + runtime.X) & 0xff : operand & 0xff;
-            var held = Pointer(runtime, pointer);
-            result.Effective.Add(("pointer", held is int h ? $"{new HoverNumber(h, true).Hex} at {new HoverNumber(pointer, false).Hex}" : "can't be read"));
+            var register = (mode.Index ?? mode.PointerIndex)!;
+            result.Effective.Add((register.ToUpperInvariant(), HoverNumber.Of(register == "x" ? runtime.X : runtime.Y).ToString()));
+        }
+
+        // it stays in the page if it's a zero page one
+        var zeroPage = parameter.Bytes == 1;
+        if (zeroPage && runtime.ZeroPage != 0)
+            result.Effective.Add(("direct page", new HoverNumber(runtime.ZeroPage, true).Hex));
+
+        int InPage(int value) => zeroPage ? (runtime.ZeroPage + (runtime.ZeroPageWraps ? value & 0xff : value)) & 0xffff : value & 0xffff;
+        var indexed = Add(operand, mode.Index);
+        int? address = indexed is int i ? InPage(i) : null;
+
+        if (mode.IsPointer && address is int pointer)
+        {
+            int? held = runtime.Peek(pointer) is byte lo && runtime.Peek(InPage(indexed!.Value + 1)) is byte hi ? lo | (hi << 8) : null;
+            result.Effective.Add(("pointer", held is int h ? $"{new HoverNumber(h, true).Hex} at {new HoverNumber(pointer, pointer > 0xff).Hex}" : "can't be read"));
+            address = held is int start ? Add(start, mode.PointerIndex) & 0xffff : null;
         }
 
         if (address is not int target)
             return;
 
         var addressText = new HoverNumber(target, target > 0xff).Hex;
-        var note = runtime.AddressNote(target);
-        result.Effective.Add(("address", note != null ? $"{addressText} ({note})" : addressText));
+        var variable = runtime.Peek(target) == null ? null : VariableAt(context.State, target); // not for IO, the note says what it is
+        var notes = new[] { runtime.AddressNote(target), variable?.Name }.Where(i => i != null).ToArray();
+        result.Effective.Add(("address", notes.Length > 0 ? $"{addressText} ({string.Join(", ", notes)})" : addressText));
 
-        if (runtime.Peek(target) is byte value)
-            result.Effective.Add(("value", HoverNumber.Of(value).ToString()));
+        var size = DataSize(line, context.State.Cpu);
+        var value = variable?.Type is { } type && VariableDataTypes.Size(type) == size ? runtime.Describe(type, target) : null;
+        if (value == null && runtime.Peek(target) is byte low)
+        {
+            if (size == 1)
+                value = HoverNumber.Of(low).ToString();
+            else if (runtime.Peek(target + 1) is byte high)
+                value = new HoverNumber(low | high << 8, true).ToString();
+        }
+
+        if (value != null)
+            result.Effective.Add(("value", value));
     }
-
-    private static int? Pointer(IHoverRuntime runtime, int zp) =>
-        runtime.Peek(zp) is byte lo && runtime.Peek((zp + 1) & 0xff) is byte hi ? lo | (hi << 8) : null;
 
     private static bool Lookup(string name, Context context, out IAsmVariable variable, out CompilerVariables? owner)
     {
@@ -452,22 +603,4 @@ public static partial class HoverBuilder
 
         return type;
     }
-
-    private static string ModeName(AccessMode mode) => mode switch
-    {
-        AccessMode.Immediate => "immediate",
-        AccessMode.ZeroPage => "zero page",
-        AccessMode.ZeroPageX => "zero page,X",
-        AccessMode.ZeroPageY => "zero page,Y",
-        AccessMode.Absolute => "absolute",
-        AccessMode.AbsoluteX => "absolute,X",
-        AccessMode.AbsoluteY => "absolute,Y",
-        AccessMode.Indirect => "indirect",
-        AccessMode.IndirectX => "(zero page,X)",
-        AccessMode.IndirectY => "(zero page),Y",
-        AccessMode.IndAbsoluteX => "(absolute,X)",
-        AccessMode.ZeroPageIndirect => "(zero page)",
-        AccessMode.ZerpPageRel => "zero page, relative",
-        var other => other.ToString().ToLowerInvariant()
-    };
 }

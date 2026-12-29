@@ -181,8 +181,10 @@ internal sealed class DebugHover(ServiceManager serviceManager)
 /// </summary>
 internal sealed class EmulatorHoverRuntime(Emulator emulator) : IHoverRuntime
 {
-    public byte X => emulator.X;
-    public byte Y => emulator.Y;
+    public int X => (int)emulator.Cpu.X;
+    public int Y => (int)emulator.Cpu.Y;
+    public int ZeroPage => emulator.Cpu is Cpu65816 cpu ? (int)cpu.D : 0;
+    public bool ZeroPageWraps => emulator.Cpu is not Cpu65816 { Emulation: false };
 
     private static bool IsIo(int address) => address is >= 0x9f00 and < 0xa000;
 
@@ -264,6 +266,8 @@ internal sealed class EmulatorHoverRuntime(Emulator emulator) : IHoverRuntime
 
         return $"{{{string.Join(", ", parts)}}}";
     }
+
+    public string? Describe(VariableDataType type, int address) => DescribeValue(type, address);
 
     private string? DescribeValue(VariableDataType type, int address)
     {

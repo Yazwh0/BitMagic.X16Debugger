@@ -138,10 +138,34 @@ public class SemanticTokenScannerTests
     }
 
     [TestMethod]
+    public void OpCodes()
+    {
+        Assert.AreEqual(BmasmTokenTypes.OpCode, Token("lda player:frame", "lda")?.Type);
+        Assert.AreEqual(3, Token("lda player:frame", "lda")?.Length);
+        Assert.AreEqual(BmasmTokenTypes.OpCode, Token("dex", "dex")?.Type);
+        Assert.IsNull(Token(".byte $1f", "byte"));
+    }
+
+    // the grammar doesn't know these, but the build does
+    [TestMethod]
+    public async Task OpCodes_FollowTheCpu()
+    {
+        const string source = ".machine CommanderX16\n.cpu WDC65c816\n.org $810\n    rep #$20\n    lda.l @(0x12)\n    xba\n    stp\n";
+        File.WriteAllText(_path, source);
+
+        var projectService = new ProjectService();
+        projectService.SetProject(new X16DebugProject { SourceOnly = true, Source = "main.bmasm", BasePath = _folder }, _folder);
+        await new ProjectBuilder(projectService, _serviceManager, new FakeEmulatorLogger()).Build();
+
+        var tokens = SemanticTokenScanner.Scan(source.Split('\n'), _path, _serviceManager.HoverSnapshot!).Where(i => i.Type == BmasmTokenTypes.OpCode);
+
+        CollectionAssert.AreEqual(new[] { (3, 4, 3), (4, 4, 5), (5, 4, 3), (6, 4, 3) }, tokens.Select(i => (i.Line, i.Start, i.Length)).ToArray());
+    }
+
+    [TestMethod]
     public void NotNames()
     {
-        // opcodes, directives, registers, numbers and comments aren't tokens
-        Assert.IsNull(Token("lda player:frame", "lda"));
+        // directives, registers, numbers and comments aren't tokens
         Assert.IsNull(Token(".padvar Sprite player", "padvar"));
         Assert.IsNull(Token("lda table,x", "x"));
         Assert.IsNull(Token("lda table,x", "player"));

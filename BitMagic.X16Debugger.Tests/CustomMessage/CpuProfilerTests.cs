@@ -1,4 +1,5 @@
-﻿using BitMagic.X16Debugger.CustomMessage;
+﻿using BitMagic.Common;
+using BitMagic.X16Debugger.CustomMessage;
 using BitMagic.X16Emulator;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -9,6 +10,18 @@ namespace BitMagic.X16Debugger.Tests.CustomMessage;
 [TestClass]
 public class CpuProfilerTests
 {
+    // a rule can use the registers, which can be more than a byte
+    [TestMethod]
+    [DataRow("A == 0x1234 && X == 0xff && SP > 0x1ff && D == 0x200 && E == 0 && PC == 0x810", true)]
+    [DataRow("A == 0x34", false)]
+    public void Rules(string predicate, bool matches)
+    {
+        var pen = CpuProfilerRequestHandler.BuildColorFunc(predicate, "new PixelRgba((byte)A, (byte)(A >> 8), 3)");
+        var colour = pen(0x810, 0xea, 1, 2, 0x1234, 0xff, 0, 0, 0, 0x5000, 10, 1000, 0x200, 0);
+
+        Assert.AreEqual(matches ? new PixelRgba(0x34, 0x12, 3) : null, colour);
+    }
+
     // nothing recorded, so there's no frame to find: a blank image, rather than an index of -1 or searching forever
     [TestMethod]
     public void NoHistory()

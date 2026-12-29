@@ -132,6 +132,9 @@ internal static class ProjectSchema
 
     private static void AddHints(JSchema schema, PropertyInfo info, Type? elementType)
     {
+        // as the source has them, which depends on how it was checked out
+        schema.Description = schema.Description?.Replace("\r\n", "\n");
+
         if (info.GetCustomAttribute<CategoryAttribute>() is { } category)
             schema.ExtensionData["x-category"] = category.Category;
 
@@ -149,9 +152,20 @@ internal static class ProjectSchema
 
         if (info.GetCustomAttribute<SchemaEnumAttribute>() is { } values)
         {
-            schema.Enum.Clear();
-            foreach (var i in values.Values)
-                schema.Enum.Add(i);
+            if (info.GetCustomAttribute<JsonConverterAttribute>()?.ConverterType == typeof(OneOrMoreConverter))
+            {
+                schema.Type = null;
+                schema.Items.Clear();
+                schema.AnyOf.Add(OneOf(values.Values));
+                schema.AnyOf.Add(new JSchema { Type = JSchemaType.Array, Items = { OneOf(values.Values) } });
+                schema.AnyOf.Add(new JSchema { Type = JSchemaType.Null });
+            }
+            else
+            {
+                schema.Enum.Clear();
+                foreach (var i in values.Values)
+                    schema.Enum.Add(i);
+            }
         }
 
         if (info.GetCustomAttribute<SchemaDeprecatedAttribute>() is { } deprecated)
@@ -159,6 +173,14 @@ internal static class ProjectSchema
             schema.ExtensionData["deprecated"] = true;
             schema.ExtensionData["deprecationMessage"] = deprecated.Message; // shown by VS Code
         }
+    }
+
+    private static JSchema OneOf(IEnumerable<string> values)
+    {
+        var toReturn = new JSchema { Type = JSchemaType.String };
+        foreach (var i in values)
+            toReturn.Enum.Add(i);
+        return toReturn;
     }
 
     /// <summary>
@@ -194,14 +216,16 @@ internal static class ProjectSchema
     /// <summary>
     /// The schema in the VSC extension, found by going up from the generator to the BitMagic folder.
     /// </summary>
-    public static string DefaultOutput()
+    public static string DefaultOutput() => Path.Combine(ExtensionFolder(), "debugProject.schema.json");
+
+    public static string ExtensionFolder()
     {
         var folder = new DirectoryInfo(AppContext.BaseDirectory);
         while (folder != null)
         {
             var extension = Path.Combine(folder.FullName, "BitMagic.VSC", "Bitmagic.VscExtension");
             if (Directory.Exists(extension))
-                return Path.Combine(extension, "debugProject.schema.json");
+                return extension;
 
             folder = folder.Parent;
         }

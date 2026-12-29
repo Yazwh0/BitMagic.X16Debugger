@@ -4,6 +4,7 @@ using BitMagic.Compiler;
 using BitMagic.Compiler.Exceptions;
 using BitMagic.TemplateEngine.X16;
 using BitMagic.Compiler.Files;
+using BitMagic.Machines;
 using BitMagic.X16Debugger.Extensions;
 
 namespace BitMagic.X16Debugger.DebugableFiles;
@@ -27,17 +28,17 @@ internal class BitmagicBuilder
     /// <summary>
     /// Build project and return the main binary file
     /// </summary>
-    /// <param name="debugProject"></param>
+    /// <param name="target">The machine and CPU it's for. Null for a source file without a project, which says itself.</param>
     /// <param name="outputFilename">File the main segment is written to, eg 'GAME.PRG' or 'BIN/GAME.PRG'. If blank it is
     /// the source name with a .prg extension.</param>
     /// <param name="names">Shared by every file the project builds, so files with the same name, or that write the
     /// same output file, are an error. Null only checks this file and its imports.</param>
     /// <returns>Binary file for the main segment</returns>
-    public async Task<(DebugWrapper?, CompileState)> Build(string source, string basePath, CompileOptions? compileOptions, string? outputFilename = null, BuildNames? names = null)
+    public async Task<(DebugWrapper?, CompileState)> Build(string source, string basePath, CompileOptions? compileOptions, Target? target, string? outputFilename = null, BuildNames? names = null)
     {
         try
         {
-            return await BuildCore(source, basePath, compileOptions, outputFilename, names ?? new BuildNames(basePath));
+            return await BuildCore(source, basePath, compileOptions, target, outputFilename, names ?? new BuildNames(basePath));
         }
         catch (Exception e) when (e is not CompilerException and not TemplateException)
         {
@@ -46,7 +47,7 @@ internal class BitmagicBuilder
         }
     }
 
-    private async Task<(DebugWrapper?, CompileState)> BuildCore(string source, string basePath, CompileOptions? compileOptions, string? outputFilename, BuildNames names)
+    private async Task<(DebugWrapper?, CompileState)> BuildCore(string source, string basePath, CompileOptions? compileOptions, Target? target, string? outputFilename, BuildNames names)
     {
         var project = new Project();
         _logger.LogLine($"Compiling {source} ");
@@ -72,8 +73,12 @@ internal class BitmagicBuilder
             throw new CompilerFileNotFound(source);
         }
 
-        var engine = CsasmEngine.CreateEngine();
         var content = project.Code.Content;
+        project.Target = target ?? Target.Find(content);
+        if (project.Target.Disagreement(content) is { } disagreement)
+            throw new CompilerGeneralException($"{Path.GetFileName(source)}: {disagreement}");
+
+        var engine = CsasmEngine.CreateEngine(project.Target);
 
         if (content.Any()) // ??
         {
@@ -122,6 +127,12 @@ internal class BitmagicBuilder
 
         _fileManager.ClearFiles(project.Code); // clear everything out ready to replace it.
         _fileManager.AddFiles(project.Code); // loads whole family and sets their ID
+
+        foreach (var output in compileResult.Data.Values)
+        {
+            if (_fileManager.GetFile_New(output.FileName.ToUpper()) is { } wrapper)
+                wrapper.CompileState = compileResult.State;
+        }
 
         var mainFile = compileResult.Data.Values.FirstOrDefault(i => i.IsMain);
 

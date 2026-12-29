@@ -14,7 +14,10 @@ public static class BmasmTokenTypes
     public const string Function = "function";
     public const string Label = "label";
 
-    public static readonly string[] All = { Namespace, Struct, Variable, Property, Function, Label };
+    // not a standard one, the extension gives it the same colour as the grammar's opcodes
+    public const string OpCode = "opcode";
+
+    public static readonly string[] All = { Namespace, Struct, Variable, Property, Function, Label, OpCode };
 
     // modifiers
     public const string Readonly = "readonly";
@@ -26,7 +29,8 @@ public readonly record struct BmasmToken(int Line, int Start, int Length, string
 
 /// <summary>
 /// Finds the names on the lines of a source file and says what each is, from the last good build: structs, struct
-/// instances and fields, procedures, labels, constants and variables. Lines that aren't in the build, or that the
+/// instances and fields, procedures, labels, constants and variables. And the opcodes: the grammar only knows the
+/// 65C02's, but the build knows what each line is on the CPU it's for. Lines that aren't in the build, or that the
 /// template engine changed (C#, or a line with @(...) in it), are left to the TextMate grammar.
 /// </summary>
 public static class SemanticTokenScanner
@@ -47,6 +51,10 @@ public static class SemanticTokenScanner
 
             var (unit, compiledLine) = found.Value;
 
+            // the template engine can change the rest of the line, but not the opcode
+            if (unit.Output(compiledLine) is Line code && OpCode(line, code.OpCode.Code) is (int opCodeStart, int opCodeLength))
+                toReturn.Add(new BmasmToken(i, opCodeStart, opCodeLength, BmasmTokenTypes.OpCode, false));
+
             var compiledText = unit.CompiledText(compiledLine);
             if (compiledText != null && Normalise(compiledText) != Normalise(line))
                 continue;
@@ -63,6 +71,20 @@ public static class SemanticTokenScanner
         }
 
         return toReturn;
+    }
+
+    // Where the opcode is on a line, if it's the first thing on it, with its size if it has one (lda.w).
+    private static (int Start, int Length)? OpCode(string line, string code)
+    {
+        var start = 0;
+        while (start < line.Length && (char.IsWhiteSpace(line[start]) || line[start] is '.' or ':')) // '.:' can be before it
+            start++;
+
+        var end = start;
+        while (end < line.Length && (char.IsLetterOrDigit(line[end]) || line[end] == '.'))
+            end++;
+
+        return line[start..end].Split('.')[0].Equals(code, StringComparison.OrdinalIgnoreCase) ? (start, end - start) : null;
     }
 
     // A name, or each part of a path: player:frame is the instance then the field, game:player:frame starts with

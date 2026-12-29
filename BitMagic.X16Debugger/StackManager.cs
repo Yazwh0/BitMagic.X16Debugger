@@ -48,7 +48,8 @@ internal class StackManager
 
     private void GenerateStackVariables()
     {
-        var count = 0x1ff - _emulator.StackPointer;
+        var first = _emulator.Cpu.StackSlot(0) + 1;
+        var count = _emulator.Cpu.StackEnd - first;
 
         if (count == 0)
         {
@@ -64,7 +65,7 @@ internal class StackManager
 
         _data.Clear();
 
-        var stack = _emulator.Memory.Slice(_emulator.StackPointer + 1, 0x1ff - _emulator.StackPointer);
+        var stack = _emulator.Memory.Slice(_emulator.Cpu.StackStart + first, count);
 
         for (var i = 0; i < stack.Length; i++)
             _data.Add(new Variable()
@@ -101,29 +102,28 @@ internal class StackManager
         var previousPc = (_emulator.Pc - 1) & 0xffff;
         var ramBank = _emulator.Memory[0x00];
         var romBank = _emulator.Memory[0x01];
-        var stackPointer = (_emulator.StackPointer + 1) & 0xff;
 
         StackItem top;
 
-        if (_emulator.CpuWaiting && _emulator.Memory[previousPc] == 0xcb)
+        if (_emulator.CpuWaiting && _emulator.GetFlowAt(previousPc) == InstructionFlow.Wait)
         {
             // while waiting on a WAI the Pc has already moved past it, so show the WAI as that's where the cpu is
-            top = new StackItem("> WAI: ", previousPc, ramBank, romBank, stackPointer, false);
+            top = new StackItem("> WAI: ", previousPc, ramBank, romBank);
         }
-        else if (StopReason == Emulator.EmulatorResult.DebugOpCode && _emulator.Memory[previousPc] == 0xdb)
+        else if (StopReason == Emulator.EmulatorResult.DebugOpCode && _emulator.GetFlowAt(previousPc) == InstructionFlow.Stop)
         {
             // the Pc has moved past the STP, show the STP itself
-            top = new StackItem("> STP: ", previousPc, ramBank, romBank, stackPointer, false);
+            top = new StackItem("> STP: ", previousPc, ramBank, romBank);
         }
         else if (StopReason == Emulator.EmulatorResult.BrkHit && frames.Count != 0 && frames[0].Prefix == BrkPrefix)
         {
             // the Pc is already in the IRQ handler, show the BRK, which is the latest frame on the stack
-            top = frames[0] with { Prefix = "> " + BrkPrefix, CheckReturnAddress = false };
+            top = frames[0] with { Prefix = "> " + BrkPrefix, ReturnsTo = null };
             frames.RemoveAt(0);
         }
         else
         {
-            top = new StackItem("> ", _emulator.Pc, ramBank, romBank, stackPointer, false);
+            top = new StackItem("> ", _emulator.Pc, ramBank, romBank);
         }
 
         _callStack.Add(GenerateFrame(top));
@@ -132,11 +132,11 @@ internal class StackManager
 
     private IEnumerable<StackItem> GenerateFrames()
     {
-        // walk down the stack looking for JSR, interrupts, breaks and nmi
-        var sp = _emulator.StackPointer & 0xff;
-        sp++;
+        // walk down the stack looking for calls, interrupts, breaks and nmi
+        var sp = _emulator.Cpu.StackSlot(0) + 1;
+        var end = _emulator.Cpu.StackEnd;
         uint prev = 0;
-        while (sp < 0x100)
+        while (sp < end)
         {
             var stackInfo = _emulator.StackInfo[sp];
             sp++;
@@ -148,21 +148,42 @@ internal class StackManager
 
             if (stackInfo == _interrupt || stackInfo == _nmi)
             {
-                var returnAddress = _emulator.Memory[0x100 + sp] + (_emulator.Memory[0x100 + sp + 1] << 8) - 2;
+                // the flags, the address (with the banks as the info for its low byte), then the 65816's program bank in native mode
                 var bankInfo = _emulator.StackInfo[sp] >> 16;
                 var iramBank = bankInfo & 0xff;
                 var iromBank = (bankInfo & 0xff00) >> 8;
-                sp++;
-                yield return new StackItem(stackInfo == _interrupt ? "INT: " : "NMI: ", returnAddress, (int)iramBank, (int)iromBank, -1, true);
+                var lastSlot = sp + 1;
+                if (lastSlot + 1 < end && _emulator.StackInfo[lastSlot + 1] == stackInfo &&
+                    (lastSlot + 2 >= end || (_emulator.StackInfo[lastSlot + 2] & 0xffff) != 0xffff || _emulator.StackInfo[lastSlot + 2] >= _nmi))
+                    lastSlot++;
+
+                yield return new StackItem(stackInfo == _interrupt ? "INT: " : "NMI: ", StackWord(sp), (int)iramBank, (int)iromBank, lastSlot);
+
+                sp = lastSlot + 1;
+                prev = 0;
                 continue;
             }
 
             var (opCode, address, ramBank, romBank) = GetOpCode(stackInfo);
 
-            if (opCode != 0x20 && opCode != 0x00)
-                continue;
+            var instruction = _emulator.GetCpuDefinition().GetInstruction([opCode]);
+            var first = sp - 1;
 
-            yield return new StackItem(opCode == 0x00 ? BrkPrefix : "", address, ramBank, romBank, sp - 1, true);
+            if (instruction?.Flow == InstructionFlow.Call)
+            {
+                // it's the address of its last byte that's pushed
+                yield return new StackItem("", address, ramBank, romBank, first + instruction.ReturnSize - 1,
+                    address + instruction.Length, StackWord(first) + 1);
+            }
+            else if (instruction?.Flow == InstructionFlow.SoftwareInterrupt)
+            {
+                // the flags are below the address, and the 65816's program bank is above it in native mode
+                var lastSlot = first + 2;
+                if (lastSlot + 1 < end && _emulator.StackInfo[lastSlot + 1] == stackInfo)
+                    lastSlot++;
+
+                yield return new StackItem($"{instruction.Code}: ", address, ramBank, romBank, lastSlot, address + 2, StackWord(first + 1));
+            }
         }
     }
 
@@ -174,7 +195,7 @@ internal class StackManager
         if (first == null)
             return null;
 
-        _emulator.StackBreakpoints[first.StackPointer + 1] = breakpointType;
+        _emulator.StackBreakpoints[first.ReturnSlot] = breakpointType;
 
         return first;
     }
@@ -190,7 +211,7 @@ internal class StackManager
 
             if (instruction != null)
             {
-                _emulator.StackBreakpoints[frame.StackPointer + 1] = breakpointType;
+                _emulator.StackBreakpoints[frame.ReturnSlot] = breakpointType;
 
                 return frame;
             }
@@ -199,17 +220,21 @@ internal class StackManager
         return null;
     }
 
+    private int StackWord(int slot)
+    {
+        var address = _emulator.Cpu.StackStart + slot;
+        return _emulator.Memory[address & 0xffff] + (_emulator.Memory[(address + 1) & 0xffff] << 8);
+    }
+
     private StackFrameState GenerateFrame(StackItem parameters)
     {
-        var (prefix, address, ramBank, romBank, stackPointer, checkReturnAddress) = parameters;
+        var (prefix, address, ramBank, romBank, _, expected, returnsTo) = parameters;
 
-        // return address is adjusted here to give the location of the jsr. need to +3 for the correct return address.
-        var returnAddress = _emulator.Memory[0x100 + stackPointer] + (_emulator.Memory[0x100 + stackPointer + 1] << 8) - 2;
         var addressString = AddressFunctions.GetDebuggerAddressDisplayString(address, ramBank, romBank);
 
-        if (checkReturnAddress && stackPointer != -1 && (address & 0xffff) != returnAddress)
+        if (returnsTo != null && ((expected ^ returnsTo) & 0xffff) != 0)
         {
-            addressString = $"({addressString} -> {returnAddress + 3:X4})";
+            addressString = $"({addressString} -> {returnsTo & 0xffff:X4})";
         }
         else
         {
@@ -400,7 +425,11 @@ internal class StackManager
     }
 }
 
-internal record StackItem(string Prefix, int Address, int RamBank, int RomBank, int StackPointer, bool CheckReturnAddress);
+/// <summary>
+/// A call or interrupt on the stack. ReturnSlot is where the last byte its return pulls is, as an index into the emulator's
+/// StackInfo and StackBreakpoints. ReturnsTo is where the stack says it'll go back to, and Expected where it should.
+/// </summary>
+internal record StackItem(string Prefix, int Address, int RamBank, int RomBank, int ReturnSlot = -1, int? Expected = null, int? ReturnsTo = null);
 
 public class StackFrameState
 {

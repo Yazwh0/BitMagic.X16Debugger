@@ -7,7 +7,8 @@ namespace BitMagic.X16Debugger.Tests.Variables;
 internal class FakeEmulatorLogger : IEmulatorLogger
 {
     public void Log(string message) { }
-    public void LogLine(string message) { }
+    public List<string> Lines { get; } = [];
+    public void LogLine(string message) => Lines.Add(message);
     public void LogError(string message) { }
     public void LogError(string message, ISourceFile source, int lineNumber) { }
 }

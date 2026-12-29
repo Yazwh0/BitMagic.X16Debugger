@@ -195,28 +195,26 @@ internal class VariableManager
             )));
     }
 
-    public void SetupVariables()
+    /// <summary>
+    /// Makes the CPU scope, for whichever CPU the emulator has. Has to be done again if that's changed.
+    /// </summary>
+    public void SetupCpuVariables()
     {
         var scope = GetNewScope("CPU");
+        scope.Clear();
+
+        if (_emulator.Cpu.Mode != null)
+            scope.AddVariable(new VariableMap("Mode", "string", () => _emulator.Cpu.Mode ?? ""));
 
         scope.AddVariable(
             Register(
                 new VariableChildren("Flags",
-                () => $"[{(_emulator.Negative ? "N" : " ")}{(_emulator.Overflow ? "V" : " ")} {(_emulator.BreakFlag ? "B" : " ")}{(_emulator.Decimal ? "D" : " ")}{(_emulator.InterruptDisable ? "I" : " ")}{(_emulator.Zero ? "Z" : " ")}{(_emulator.Carry ? "C" : " ")}]",
-                new[] {
-                    new VariableMap("Negative", "bool", () => _emulator.Negative, attribute: AttributesValue.IsBoolean, setValue: value => SetFlag(value, b => _emulator.Negative = b)),
-                    new VariableMap("Overflow", "bool", () => _emulator.Overflow, attribute: AttributesValue.IsBoolean, setValue: value => SetFlag(value, b => _emulator.Overflow = b)),
-                    new VariableMap("Break", "bool", () => _emulator.BreakFlag, attribute: AttributesValue.IsBoolean, setValue: value => SetFlag(value, b => _emulator.BreakFlag = b)),
-                    new VariableMap("Decimal", "bool", () => _emulator.Decimal, attribute: AttributesValue.IsBoolean, setValue: value => SetFlag(value, b => _emulator.Decimal = b)),
-                    new VariableMap("Interupt", "bool", () => _emulator.InterruptDisable, attribute: AttributesValue.IsBoolean, setValue: value => SetFlag(value, b => _emulator.InterruptDisable = b)),
-                    new VariableMap("Zero", "bool", () => _emulator.Zero, attribute: AttributesValue.IsBoolean, setValue: value => SetFlag(value, b => _emulator.Zero = b)),
-                    new VariableMap("Carry", "bool", () => _emulator.Carry, attribute: AttributesValue.IsBoolean, setValue: value => SetFlag(value, b => _emulator.Carry = b)),
-                })));
-        scope.AddVariable(new VariableMap("A", "byte", () => _emulator.A, () => _emulator.A, setValue: value => SetRegister(value, p => _emulator.A = unchecked((byte)p))));
-        scope.AddVariable(new VariableMap("X", "byte", () => _emulator.X, () => _emulator.X, setValue: value => SetRegister(value, p => _emulator.X = unchecked((byte)p))));
-        scope.AddVariable(new VariableMap("Y", "byte", () => _emulator.Y, () => _emulator.Y, setValue: value => SetRegister(value, p => _emulator.Y = unchecked((byte)p))));
-        scope.AddVariable(new VariableMap("PC", "ushort", () => _emulator.Pc, () => _emulator.Pc, setValue: value => SetRegister(value, p => _emulator.Pc = unchecked((ushort)p))));
-        scope.AddVariable(new VariableMap("SP", "byte", () => $"0x{_emulator.StackPointer:X3}", () => _emulator.StackPointer, setValue: value => SetRegister(value, p => _emulator.StackPointer = unchecked((ushort)p))));
+                () => _emulator.Cpu.FlagsText(),
+                _emulator.Cpu.Flags.Select(flag => new VariableMap(flag.Name, "bool", () => flag.Get(), attribute: AttributesValue.IsBoolean,
+                    setValue: value => SetFlag(value, flag.Set))).ToArray())));
+
+        foreach (var register in _emulator.Cpu.Registers)
+            scope.AddVariable(CpuRegisterVariable(register));
 
         // Ram Bank/Rom Bank (Memory) write the raw register byte, not a decoded Emulator.* property
         // - the opposite of the VERA scope. copy_rambank_to_memory/copy_rombank_to_memory
@@ -256,8 +254,13 @@ internal class VariableManager
                 new VariableMap("Uart Thre Int", "bool", () => (_emulator.State.Interrupt_Hit & (uint)InterruptSource.UartThre) != 0),
                 new VariableMap("Uart Thre Msk", "bool", () => (_emulator.State.Interrupt_Mask & (uint)InterruptSource.UartThre) != 0),
         })));
+    }
 
-        scope = GetNewScope("VERA");
+    public void SetupVariables()
+    {
+        SetupCpuVariables();
+
+        var scope = GetNewScope("VERA");
 
         scope.AddVariable(
             Register(
@@ -783,6 +786,17 @@ internal class VariableManager
     // written the register itself. There's no such resync in the other direction (memory -> decoded
     // field only happens via those per-register write-trap handlers, which a raw memory edit never
     // triggers), which is why Vera.* is the side to write, not $9F20-$9F3F.
+    // A byte or ushort for its size, so it can be used as one in an expression.
+    private static VariableMap CpuRegisterVariable(CpuRegister register)
+    {
+        object Value() => register.Size <= 8 ? (object)(byte)register.Value : (ushort)register.Value;
+
+        // at the size the CPU is using
+        return new VariableMap(register.Name, register.Bits <= 8 ? "byte" : "ushort",
+            () => $"0x{register.Value.ToString($"X{(register.Size + 3) / 4}")}", Value,
+            setValue: value => SetRegister(value, p => register.Value = unchecked((uint)p)));
+    }
+
     private static void SetRegister(string text, Action<long> setValue)
     {
         if (IAsmVariableExtensions.TryParseInteger(text, out var parsed))

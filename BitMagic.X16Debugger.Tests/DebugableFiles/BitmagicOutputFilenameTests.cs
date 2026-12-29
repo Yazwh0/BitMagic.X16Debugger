@@ -27,7 +27,7 @@ public class BitmagicOutputFilenameTests
     private async Task<BitMagicBinaryFile> Build(string? outputFilename)
     {
         var serviceManager = new ServiceManager(_ => new Emulator(), new FakeEmulatorLogger());
-        var (wrapper, _) = await serviceManager.BitmagicBuilder.Build("main.bmasm", _folder, null, outputFilename);
+        var (wrapper, _) = await serviceManager.BitmagicBuilder.Build("main.bmasm", _folder, null, null, outputFilename);
 
         Assert.IsNotNull(wrapper);
         return (BitMagicBinaryFile)wrapper.Source;
